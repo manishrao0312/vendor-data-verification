@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+.env
+
+# Node / build
+frontend/node_modules/
+frontend/dist/
+
+# Data files: never commit real vendor workbooks
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

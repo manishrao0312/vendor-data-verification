@@ -1,0 +1,171 @@
+# Vendor Data Comparison and Verification
+
+Upload vendor Excel files → Python (Pandas/OpenPyXL) cleans and matches the records → validation
+rules flag discrepancies → results are saved in **MongoDB** (view them in **MongoDB Compass**) →
+FastAPI serves them → the React dashboard shows them and exports an Excel report.
+
+```
+Excel ─► ingestion.py ─► validators/*.py ─► engine.py ─► storage.py (MongoDB) ─► main.py (FastAPI) ─► React dashboard
+          clean + map      rules → findings   summary                              report.py (Excel export)
+```
+
+## How to run (Windows)
+
+**1. MongoDB.** Use the same server MongoDB Compass connects to (`mongodb://localhost:27017`). It must be
+running (Services → *MongoDB* → Running). Nothing needs creating. The database `vendor_verification`
+and its collections are created on the first upload.
+
+**2. Backend** (terminal 1):
+```powershell
+cd C:\Users\DELL\Desktop\dataa\backend
+pip install -r requirements.txt
+python -m uvicorn app.main:app --reload --port 8000
+```
+API docs (try every endpoint in the browser): http://localhost:8000/docs
+
+**3. Frontend** (terminal 2):
+```powershell
+cd C:\Users\DELL\Desktop\dataa\frontend
+npm install
+npm run dev
+```
+Open http://localhost:5173 → drop the Excel file → **Run verification**.
+
+**4. Tests** (optional): `cd backend` then `python -m pytest -q`. 6 tests run: your real file, a copy with
+planted errors, the multi-sheet layout, and the API against MongoDB (using a throw-away
+`vendor_verification_test` database that is deleted afterwards).
+
+To use a different MongoDB: `set MONGO_URI=mongodb://host:27017` and `set MONGO_DB=name` before starting the backend.
+
+## What you see in MongoDB Compass
+
+Database **`vendor_verification`**:
+
+| Collection   | One document per…                 | Contains |
+|--------------|-----------------------------------|----------|
+| `runs`       | upload (verification run)         | run_id, created_at, files, settings used, summary totals, which sheets were read |
+| `findings`   | discrepancy                       | run_id, check, severity, category, vendor_id, entity_id, message, details (evidence) |
+| `run_tables` | result table                      | run_id, name (`po_summary`, `po_line_items`, `invoice_summary`, `vendor_risk`, …), rows |
+| `records`    | cleaned input row                 | run_id, dataset (`po_lines`, …), the cleaned columns |
+
+Useful Compass filters: `{severity: "high"}` on `findings`, or `{run_id: "<id>", check: "OVER_BILLED_QTY"}`.
+
+## Your file: `Bujjamma_PO_Claimed details.xlsx`
+
+It is read as the **`po_lines`** dataset: one row per PO line. Column mapping:
+
+| Excel column | Internal name | | Excel column | Internal name |
+|---|---|---|---|---|
+| Vendor Code | vendor_id | | Basic PO Value | basic_value |
+| Vendor Name | vendor_name | | GST | gst_amount |
+| Region | region | | PO Value | po_amount |
+| Service PO No. | po_number | | Vendor Invoice No. | invoice_numbers (split on commas) |
+| Service PO Date | po_date | | Billed Qty | billed_qty |
+| Project | project_id | | Billed Value | billed_value |
+| Customer PO Reference | customer_po_ref | | Balance Qty | balance_qty |
+| Product | item_description | | Balance Value | balance_value |
+| PO Qty / Currency / Unit Price | po_qty / currency / unit_price | | | |
+
+From the **Product** text the code also reads the rate (`Rs. 3,700/-`), the quantity (`200 Nos.`), the
+distance slab (`Upto 75 kms`) and the surcharge (`Beyond 150kms … Rs. 16 per km`).
+
+**Result on the current file** (17 lines, 5 POs, PO value ₹39,58,900, billed ₹4,07,540):
+- All arithmetic is consistent: qty × rate, 18% GST, totals, billed values and balances.
+- ▲ **High: PO 1162600105, row 5.** 490 km of "beyond 150 km" surcharge (₹7,840) is billed,
+  but no RRH replacement at all is billed on that PO. The extra-km charge has no base job.
+- ● **Low: invoice `25260043`.** It does not match the vendor's usual numbering `26-27-BIPL-###`.
+  Check that it is a genuine vendor invoice.
+
+## Every rule
+
+| Area | Check code | Severity | What it means |
+|---|---|---|---|
+| **PO claims** (your file) | LINE_VALUE_MISMATCH | high | Basic PO Value ≠ PO Qty × Unit Price |
+| | GST_MISMATCH | medium | GST ≠ 18% (configurable) of basic value |
+| | PO_TOTAL_MISMATCH | high | PO Value ≠ Basic + GST |
+| | BILLED_VALUE_MISMATCH | high | Billed Value ≠ Billed Qty × Unit Price |
+| | BALANCE_QTY_MISMATCH / BALANCE_VALUE_MISMATCH | medium | Balances don't equal ordered − billed |
+| | OVER_BILLED_QTY | high | Billed more units than ordered (including billing on a 0-qty line) |
+| | OVER_BILLED_VALUE | high | Billed more money than the line's basic value |
+| | BILLED_WITHOUT_INVOICE | high | Amount billed but no invoice number |
+| | INVOICE_WITHOUT_BILLING | low | Invoice listed, nothing billed |
+| | RATE_MISMATCH | high | Unit Price differs from the rate written in the description |
+| | DESCRIPTION_QTY_MISMATCH | medium | PO Qty differs from "NN Nos." in the description |
+| | DUPLICATE_PO_LINE | medium | Same PO + description + rate twice |
+| | PO_HEADER_INCONSISTENT | high | Lines of one PO disagree on vendor/date/project/region |
+| | EXTRA_KM_WITHOUT_BASE_SERVICE | high | Beyond-150 km surcharge billed with no 150-km-slab replacement billed on that PO |
+| | EXTRA_KM_HIGH_AVERAGE | medium | Extra km per 150-km replacement above the limit (default 100 km) |
+| | INVOICE_ACROSS_POS | medium | One invoice number used on several POs |
+| | INVOICE_FORMAT_INCONSISTENT | low | Invoice number pattern differs from the vendor's usual one |
+| **Budget & PO** | DUPLICATE_PO, INVALID_PO_AMOUNT, PO_WITHOUT_BUDGET, BUDGET_EXCEEDED, INVOICED_OVER_BUDGET, BUDGET_NEAR_LIMIT | | POs vs allocated budget per vendor (and project) |
+| **Invoices** | DUPLICATE_INVOICE, POSSIBLE_DUPLICATE_INVOICE, INVOICE_UNKNOWN_PO, INVOICE_VENDOR_MISMATCH, INVOICE_BEFORE_PO, INVALID_INVOICE_AMOUNT, EXCESS_INVOICE_CLAIM | | Part invoices summed per PO (duplicates removed) and compared with the PO value |
+| **Hardware serials** | SERIAL_CONFLICT, DUPLICATE_SERIAL | | Same serial (ignoring case/spaces/dashes) with different vendor/make/model/site, or billed twice |
+| **Replacements** | REPLACEMENT_SAME_SERIAL, REPLACEMENT_MISSING_SERIAL, NEW_SERIAL_NOT_PROCURED, NEW_SERIAL_SITE_MISMATCH, NEW_SERIAL_VENDOR_MISMATCH, NEW_SERIAL_REUSED, OLD_SERIAL_REPLACED_TWICE, RECYCLED_HARDWARE, OLD_SERIAL_NOT_AT_SITE, REPLACEMENT_BEFORE_PO, MISSING_EVIDENCE | | Old→new swap claims checked against the purchase register and installed base |
+| **Distance** | DISTANCE_OVERCLAIM, DISTANCE_UNVERIFIED, DISTANCE_ESTIMATED, INVALID_DISTANCE | | Claimed vs verified km; >10% medium, >25% high; estimates from site coordinates if no verified km |
+| **Vendor & location** | DUPLICATE_VENDOR_ID, DUPLICATE_VENDOR_NAME, UNKNOWN_VENDOR, INACTIVE_VENDOR_ACTIVITY, UNKNOWN_SITE, SITE_VENDOR_MISMATCH, HARDWARE_UNKNOWN_PO, HARDWARE_VENDOR_MISMATCH, SITE_PROJECT_MISMATCH, INVALID_COORDINATES | | Cross-sheet consistency |
+| **Data quality** | MISSING_COLUMNS, MISSING_KEY_FIELD | | Sheet lacks a required column, or a row lacks a key value |
+
+All tolerances (GST %, rounding, distance %, km limit, budget warning %) can be changed per upload
+under **Show tolerances** in the dashboard, or as defaults in `backend/app/config.py`.
+
+## Adding more data later
+
+The other areas (budget, separate invoices, serial numbers, replacements, distances, sites) run
+automatically as soon as a workbook contains those sheets. Sheets are recognised by name or by their
+columns, and headers are matched loosely (`Serial No`, `serial number` and `SN` all work):
+
+| Sheet | Needs at least | Optional |
+|---|---|---|
+| Vendors | Vendor ID | Vendor Name, Status (Active/Blacklisted…), Region |
+| Budget | Vendor ID, Allocated Budget | Project, Fiscal Year |
+| Purchase Orders | PO Number, Vendor ID, PO Amount | Project, PO Date, PO Type |
+| Invoices | Invoice No, PO Number, Invoice Amount | Vendor ID, Invoice Date |
+| Hardware | Serial Number | Vendor ID, PO Number, Manufacturer, Model, Site ID |
+| Installed Base | Site ID, Serial Number | (the old hardware at each tower before replacement) |
+| Replacements | Site ID, Old Serial, New Serial | Replacement ID, Vendor ID, Replacement Date, Evidence |
+| Sites | Site ID | Vendor ID, Project, Latitude, Longitude |
+| Distance | Claimed KM | Claim ID, Vendor ID, From Site, To Site, Verified KM, Rate per km |
+
+If your real files use header names the code doesn't recognise, the dashboard's **Sheets read** panel
+shows it. Add the header text to `COLUMN_ALIASES` in `backend/app/ingestion.py`.
+
+## What each file does
+
+### backend/app
+| File | Purpose |
+|---|---|
+| `config.py` | Default tolerances (`Settings`), MongoDB URI/database name, severity weights for the vendor risk score |
+| `ingestion.py` | Reads every sheet of every uploaded file. Recognises which dataset each sheet is, renames headers to internal names, and cleans the values: IDs trimmed and upper-cased, serials stripped of spaces/dashes, "₹1,00,000"-style amounts turned into numbers, dates parsed day-first. Also reports missing columns and key fields |
+| `findings.py` | `finding()` builds the one record shape every rule emits. `to_jsonable()` converts pandas/numpy values so MongoDB and JSON accept them |
+| `validators/po_lines.py` | All checks for your PO claimed-details layout (table above), plus the PO summary, line-item and invoice tables |
+| `validators/budget_po.py` | Budget allocation vs PO commitments and invoices; budget utilisation table |
+| `validators/invoices.py` | Duplicate invoices; invoices matched to POs with `merge()`; cumulative invoice totals per PO with `groupby()` |
+| `validators/serials.py` | Duplicate/conflicting hardware serial numbers |
+| `validators/replacement.py` | Old→new hardware replacement verification |
+| `validators/distance.py` | Claimed vs verified distance, with a haversine estimate from site coordinates |
+| `validators/vendor_location.py` | Vendor master, site master and hardware-vs-PO consistency |
+| `engine.py` | `run_verification()`: ingestion → every validator → sorted, numbered findings + summary totals + per-vendor risk |
+| `storage.py` | `MongoStore`: saves and reads runs, findings, tables and records in MongoDB |
+| `report.py` | Builds the downloadable Excel report (Summary, Findings, and one sheet per table, colour-coded) |
+| `main.py` | FastAPI endpoints (listed at the top of the file and at `/docs`) |
+
+### backend/tests
+`test_verification.py` checks the rules on your real file, on a copy with planted errors, and on the
+multi-sheet layout. `test_api.py` covers upload → MongoDB → read back → report → delete.
+
+### frontend/src
+| File | Purpose |
+|---|---|
+| `main.jsx` | Mounts the React app |
+| `App.jsx` | App shell: sidebar (pages, recent runs, MongoDB status), top bar (Excel report, delete, light/dark toggle), Line Items page filters, start screen, toasts. The page is kept in the URL (`#findings`, `#po_line_items`, …) |
+| `pages/Overview.jsx` | KPI cards, "Needs attention" findings, findings-by-check chart, billing progress per PO, sheets read |
+| `components/Charts.jsx` | Billing-progress bars per PO and findings-by-check bars, with hover tooltips; click to drill in |
+| `components/Findings.jsx` | Findings page: severity filter, category/check filters, search, and expandable cards with evidence |
+| `components/UploadPanel.jsx` | Upload dialog and dropzone, plus the tolerance settings with explanations |
+| `components/DataTable.jsx` | Sortable, searchable table used by every table page (flagged rows highlighted) |
+| `components/Badges.jsx` | Severity/status badges (icon + text) and the billed-% meter |
+| `api.js` | All calls to the backend |
+| `format.js` | ₹ / Lakh / Crore and % formatting, readable check names, "5 min ago" times |
+| `icons.jsx` | Inline SVG icons |
+| `styles.css` | All styling: light and dark themes, layout, cards, tables, charts, dialog |
+| `../vite.config.js` | Dev server; forwards `/api` to the backend at 127.0.0.1:8000 |
