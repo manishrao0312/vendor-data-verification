@@ -15,6 +15,7 @@ frontend/dist/
 *.xls
 *.xlsm
 *.csv
+!templates/Real_Data_Collection_Template.xlsx
 
 # OS / editor
 .DS_Store

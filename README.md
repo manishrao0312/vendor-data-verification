@@ -29,7 +29,7 @@ cd C:\Users\DELL\Desktop\dataa\frontend
 npm install
 npm run dev
 ```
-Open http://localhost:5173 → drop the Excel file → **Run verification**.
+Open http://localhost:5173. It starts blank: drop the Excel file → **Run verification**, and only then are the files processed and the results shown.
 
 **4. Tests** (optional): `cd backend` then `python -m pytest -q`. 6 tests run: your real file, a copy with
 planted errors, the multi-sheet layout, and the API against MongoDB (using a throw-away
@@ -157,7 +157,7 @@ multi-sheet layout. `test_api.py` covers upload → MongoDB → read back → re
 | File | Purpose |
 |---|---|
 | `main.jsx` | Mounts the React app |
-| `App.jsx` | App shell: sidebar (pages, recent runs, MongoDB status), top bar (Excel report, delete, light/dark toggle), Line Items page filters, start screen, toasts. The page is kept in the URL (`#findings`, `#po_line_items`, …) |
+| `App.jsx` | App shell: sidebar (pages, collapsed "Previous runs", MongoDB status), top bar (Excel report, delete, light/dark toggle), Line Items page filters, toasts. Always starts on the blank upload screen; results appear only after an upload (or when you reopen a previous run). Clicking the logo returns to the blank screen |
 | `pages/Overview.jsx` | KPI cards, "Needs attention" findings, findings-by-check chart, billing progress per PO, sheets read |
 | `components/Charts.jsx` | Billing-progress bars per PO and findings-by-check bars, with hover tooltips; click to drill in |
 | `components/Findings.jsx` | Findings page: severity filter, category/check filters, search, and expandable cards with evidence |

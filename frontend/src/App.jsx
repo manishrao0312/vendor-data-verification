@@ -51,7 +51,8 @@ export default function App() {
   const [run, setRun] = useState(null);
   const [findings, setFindings] = useState([]);
   const [tables, setTables] = useState({});
-  const [page, setPage] = useState(() => window.location.hash.slice(1) || "overview");
+  const [page, setPage] = useState("overview");
+  const [showHistory, setShowHistory] = useState(false);
   const [params, setParams] = useState({});
   const [loading, setLoading] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -82,9 +83,9 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    if (runs?.length && !run) openRun(runs[0].run_id, true);
-  }, [runs]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The app always starts blank: nothing is loaded until you upload a file
+  // (or deliberately open a previous run from the sidebar).
+  const closeRun = () => { setRun(null); setFindings([]); setTables({}); setPage("overview"); setParams({}); };
 
   const afterUpload = (r) => {
     notify(`Verified ${r.files.join(", ")}: ${r.summary.total_findings} finding(s)`);
@@ -102,9 +103,6 @@ export default function App() {
 
   const go = (key, p = {}) => { setPage(key); setParams(p); window.scrollTo({ top: 0 }); };
 
-  // Keep the page in the URL (#findings, #po_line_items …) so it can be bookmarked or refreshed.
-  useEffect(() => { window.history.replaceState(null, "", `#${page}`); }, [page]);
-
   const pages = PAGES.filter((p) => p.always || tables[p.key]?.length);
   const current = PAGES.find((p) => p.key === page) || PAGES[0];
   const dbOk = health?.status === "ok";
@@ -115,7 +113,7 @@ export default function App() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand">
+        <div className="brand" role="button" title="Start a new verification" onClick={closeRun}>
           <span className="logo"><Icon name="shield" size={18} /></span>
           <div><b>VendorVerify</b><small>Claims & PO audit</small></div>
         </div>
@@ -136,8 +134,11 @@ export default function App() {
         )}
         {runs?.length > 0 && (
           <div className="history">
-            <div className="nav-label"><Icon name="history" size={13} /> Recent runs</div>
-            {runs.slice(0, 6).map((r) => (
+            <button className="nav-label history-toggle" onClick={() => setShowHistory(!showHistory)}>
+              <Icon name="history" size={13} /> Previous runs ({runs.length})
+              <Icon name="chevron" size={12} className={`chev ${showHistory ? "open" : ""}`} />
+            </button>
+            {showHistory && runs.slice(0, 8).map((r) => (
               <button key={r.run_id} className={`history-item ${run?.run_id === r.run_id ? "active" : ""}`}
                       onClick={() => openRun(r.run_id)}>
                 <span className="history-file">{r.files.join(", ")}</span>
@@ -182,7 +183,7 @@ export default function App() {
           <div className="alert"><Icon name="alert" size={16} /> MongoDB is not reachable. Start the MongoDB service (the one Compass connects to) and reload.</div>
         )}
 
-        {runs === null || (loading && !run) ? (
+        {loading && !run ? (
           <Skeleton />
         ) : !run ? (
           <Welcome onDone={afterUpload} />
