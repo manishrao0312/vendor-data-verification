@@ -7,9 +7,13 @@ names and normalises identifiers, serial numbers, amounts and dates.
 from __future__ import annotations
 
 import io
+import posixpath
 import re
+import zipfile
 from typing import Iterable
+from xml.etree import ElementTree
 
+import openpyxl
 import pandas as pd
 
 from .config import Settings
@@ -40,7 +44,10 @@ COLUMN_ALIASES: dict[str, list[str]] = {
     "currency": ["currency", "curr"],
     "unit_price": ["unit price", "unit rate", "price"],
     "basic_value": ["basic po value", "basic value", "basic amount", "taxable value"],
-    "gst_amount": ["gst", "gst amount", "tax", "tax amount"],
+    "gst_amount": ["gst", "gst amount", "tax", "tax amount", "total gst"],
+    "cgst_amount": ["cgst", "cgst amount"],
+    "sgst_amount": ["sgst", "sgst amount", "utgst"],
+    "igst_amount": ["igst", "igst amount"],
     "invoice_numbers": ["vendor invoice no", "vendor invoice number", "vendor invoice nos", "invoice nos"],
     "billed_qty": ["billed qty", "billed quantity", "claimed qty", "invoiced qty"],
     "billed_value": ["billed value", "billed amount", "claimed value", "invoiced value"],
@@ -118,7 +125,8 @@ SERIAL_COLUMNS = ["serial_number", "old_serial", "new_serial"]
 AMOUNT_COLUMNS = ["allocated_budget", "po_amount", "invoice_amount", "claimed_km",
                   "verified_km", "rate_per_km", "latitude", "longitude",
                   "po_qty", "unit_price", "basic_value", "gst_amount", "billed_qty",
-                  "billed_value", "balance_qty", "balance_value"]
+                  "billed_value", "balance_qty", "balance_value",
+                  "cgst_amount", "sgst_amount", "igst_amount"]
 DATE_COLUMNS = ["po_date", "invoice_date", "install_date", "replacement_date"]
 TEXT_COLUMNS = ["vendor_name", "status", "region", "po_type", "manufacturer", "model",
                 "site_name", "evidence_ref", "from_location", "to_location",
@@ -130,6 +138,19 @@ def norm_key(text: object) -> str:
 
 
 _SHEET_LOOKUP = {norm_key(a): k for k, aliases in SHEET_ALIASES.items() for a in [k, *aliases]}
+ALIAS_LOOKUP: dict[str, str] = {}
+for _canon, _aliases in COLUMN_ALIASES.items():
+    for _a in _aliases:
+        ALIAS_LOOKUP.setdefault(norm_key(_a), _canon)
+UNIT_WORDS = re.compile(r"\b(inr|rs|in rs|rupees|amt|no of|nos)\b")
+
+
+def header_variants(col: object) -> list[str]:
+    """'Basic PO Value (INR)' -> ['basic po value inr', 'basic po value']."""
+    key = norm_key(col)
+    no_paren = norm_key(re.sub(r"\(.*?\)|\[.*?\]", " ", str(col)))
+    no_units = re.sub(r"\s+", " ", UNIT_WORDS.sub(" ", no_paren)).strip()
+    return list(dict.fromkeys(v for v in (key, no_paren, no_units) if v))
 
 
 def identify_sheet(sheet_name: str, columns: Iterable[str]) -> str | None:
@@ -162,15 +183,15 @@ def map_columns(columns: Iterable[str], kind: str | None) -> dict[str, str]:
     for col in columns:
         key = norm_key(col)
         target = None
-        if key.replace(" ", "_") in COLUMN_ALIASES:
-            target = key.replace(" ", "_")
-        elif key in preferred:
-            target = preferred[key]
-        else:
-            for canon, aliases in COLUMN_ALIASES.items():
-                if key in (norm_key(a) for a in aliases):
-                    target = canon
-                    break
+        for k in header_variants(col):
+            if k.replace(" ", "_") in COLUMN_ALIASES:
+                target = k.replace(" ", "_")
+            elif k in preferred:
+                target = preferred[k]
+            else:
+                target = ALIAS_LOOKUP.get(k)
+            if target:
+                break
         if target and target not in used:
             mapping[col] = target
             used.add(target)
@@ -229,8 +250,108 @@ def clean_text(value: object) -> str | None:
     return text or None
 
 
+# Columns that real exports often merge down the lines of one PO (vertical merged
+# cells). Only these are filled down; amounts are never copied, because a merged
+# amount is a PO total and copying it to every line would multiply it.
+FILL_DOWN = ["vendor_id", "vendor_name", "region", "po_number", "po_date", "project_id",
+             "customer_po_ref", "invoice_numbers", "site_id", "currency"]
+TOTAL_RE = re.compile(r"\b(?:grand\s*total|sub\s*total|total)\b", re.I)
+HEADER_SCAN_ROWS = 25
+
+
+def read_sheets(filename: str, content: bytes) -> list[dict]:
+    """Read every sheet as raw cells (no header assumed).
+
+    Returns [{name, cells: DataFrame, merges: [(col, first_row, last_row)], hidden}].
+    Row/column positions in `cells` are 0-based worksheet positions.
+    """
+    if filename.lower().endswith(".csv"):
+        cells = pd.read_csv(io.BytesIO(content), dtype=object, header=None, keep_default_na=True)
+        return [{"name": filename.rsplit(".", 1)[0], "cells": cells, "merges": [], "hidden": False}]
+    if filename.lower().endswith((".xlsx", ".xlsm")):
+        # Read-only mode is several times faster on big sheets; it does not expose
+        # merged cells or hidden state, so those come from the workbook XML.
+        meta = xlsx_sheet_meta(content)
+        wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True, read_only=True)
+        out = []
+        for ws in wb.worksheets:
+            m = meta.get(ws.title, {"merges": [], "hidden": False})
+            cells = pd.DataFrame(list(ws.values), dtype=object)
+            out.append({"name": ws.title, "cells": cells, "merges": m["merges"], "hidden": m["hidden"]})
+        wb.close()
+        return out
+    sheets = pd.read_excel(io.BytesIO(content), sheet_name=None, dtype=object, header=None)
+    return [{"name": n, "cells": c, "merges": [], "hidden": False} for n, c in sheets.items()]
+
+
+def xlsx_sheet_meta(content: bytes) -> dict[str, dict]:
+    """{sheet name: {merges: [(col, first_row, last_row)], hidden}} from the .xlsx XML.
+
+    Only vertical merges (one column, several rows) are kept; positions are 0-based.
+    """
+    ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+          "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+          "p": "http://schemas.openxmlformats.org/package/2006/relationships"}
+    out: dict[str, dict] = {}
+    try:
+        z = zipfile.ZipFile(io.BytesIO(content))
+        rels = {r.get("Id"): r.get("Target") for r in
+                ElementTree.fromstring(z.read("xl/_rels/workbook.xml.rels")).findall("p:Relationship", ns)}
+        for sh in ElementTree.fromstring(z.read("xl/workbook.xml")).findall("m:sheets/m:sheet", ns):
+            target = rels.get(sh.get(f"{{{ns['r']}}}id"), "")
+            path = target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join("xl", target))
+            merges = []
+            if path in z.namelist():
+                xml = z.read(path).decode("utf-8", errors="ignore")
+                for ref in re.findall(r'<(?:\w+:)?mergeCell\s+ref="([A-Z]+\d+:[A-Z]+\d+)"', xml):
+                    c1, r1, c2, r2 = openpyxl.utils.cell.range_boundaries(ref)
+                    if c1 == c2 and r2 > r1:
+                        merges.append((c1 - 1, r1 - 1, r2 - 1))
+            out[sh.get("name")] = {"merges": merges, "hidden": sh.get("state", "visible") != "visible"}
+    except (KeyError, zipfile.BadZipFile, ElementTree.ParseError):
+        pass  # fall back to: no merges, all sheets visible
+    return out
+
+
+def find_header_row(cells: pd.DataFrame) -> int | None:
+    """The header is the row (within the first 25) with the most recognised column names."""
+    best, best_hits = None, 1
+    for i in range(min(HEADER_SCAN_ROWS, len(cells))):
+        hits = sum(1 for v in cells.iloc[i] if v is not None and not (isinstance(v, float) and pd.isna(v))
+                   and any(k in ALIAS_LOOKUP or k.replace(" ", "_") in COLUMN_ALIASES for k in header_variants(v)))
+        if hits > best_hits:
+            best, best_hits = i, hits
+    return best
+
+
+def frame_from_cells(cells: pd.DataFrame, header_row: int) -> pd.DataFrame:
+    headers, seen = [], {}
+    for j, v in enumerate(cells.iloc[header_row]):
+        name = clean_text(v) if v is not None and not (isinstance(v, float) and pd.isna(v)) else f"column_{j + 1}"
+        seen[name] = seen.get(name, 0) + 1
+        headers.append(name if seen[name] == 1 else f"{name}_{seen[name]}")
+    df = cells.iloc[header_row + 1:].copy()
+    df.columns = headers
+    df["_row"] = df.index + 1  # worksheet row number as Excel shows it
+    df["_pos"] = df.index      # 0-based position, used to apply merged cells
+    return df
+
+
+def apply_merges(df: pd.DataFrame, merges: list[tuple[int, int, int]], positions: dict[str, int]) -> None:
+    """Fill vertically merged identifier cells (see FILL_DOWN) into every row of the merge."""
+    by_col = {v: k for k, v in positions.items()}
+    for col_idx, first, last in merges:
+        col = by_col.get(col_idx)
+        if col not in FILL_DOWN:
+            continue
+        rows = df["_pos"].between(first, last)
+        top = df.loc[df["_pos"] == first, col]
+        if len(top):
+            df.loc[rows, col] = top.iloc[0]
+
+
 def clean_frame(df: pd.DataFrame, kind: str, settings: Settings) -> pd.DataFrame:
-    df = df.dropna(how="all").copy()
+    df = df.copy()
     df.columns = [str(c) for c in df.columns]
     for col in df.columns:
         if col in ID_COLUMNS:
@@ -244,9 +365,22 @@ def clean_frame(df: pd.DataFrame, kind: str, settings: Settings) -> pd.DataFrame
             df[col] = pd.to_datetime(df[col], errors="coerce", dayfirst=settings.dayfirst)
         elif col in TEXT_COLUMNS:
             df[col] = df[col].map(clean_text).astype(object)
-    df = df.reset_index(drop=True)
-    df["_row"] = df.index + 2  # Excel row number (header is row 1)
-    return df
+    # GST split into CGST + SGST / IGST: use their sum as the GST amount.
+    parts = [c for c in ("cgst_amount", "sgst_amount", "igst_amount") if c in df.columns]
+    if parts and "gst_amount" not in df.columns:
+        df["gst_amount"] = df[parts].sum(axis=1, min_count=1)
+    return df.reset_index(drop=True)
+
+
+def non_data_rows(df: pd.DataFrame, kind: str) -> tuple[pd.Series, pd.Series]:
+    """(total rows, blank/section rows) - neither is a record to check."""
+    key = REQUIRED[kind][0]
+    text = df.drop(columns=[c for c in df.columns if c.startswith("_")]).astype(str)
+    has_total = text.apply(lambda col: col.str.contains(TOTAL_RE)).any(axis=1)
+    key_txt = df[key].astype(str)
+    is_total = has_total & (df[key].isna() | key_txt.str.contains("TOTAL", case=False))
+    empty = df[REQUIRED[kind]].isna().all(axis=1)
+    return is_total, empty & ~is_total
 
 
 # --------------------------------------------------------------------------- #
@@ -260,19 +394,33 @@ def load_workbooks(files: list[tuple[str, bytes]], settings: Settings) -> tuple[
     findings: list[dict] = []
 
     for filename, content in files:
-        if filename.lower().endswith(".csv"):
-            sheets = {filename.rsplit(".", 1)[0]: pd.read_csv(io.BytesIO(content), dtype=object)}
-        else:
-            sheets = pd.read_excel(io.BytesIO(content), sheet_name=None, dtype=object, engine="openpyxl")
-        for sheet_name, raw in sheets.items():
-            raw = raw.dropna(how="all").dropna(axis=1, how="all")
-            pre_kind = identify_sheet(sheet_name, [norm_key(c).replace(" ", "_") for c in raw.columns])
-            mapping = map_columns(raw.columns, pre_kind)
-            renamed = raw.rename(columns=mapping)
-            kind = pre_kind or identify_sheet(sheet_name, renamed.columns)
-            entry = {"file": filename, "sheet": sheet_name, "rows": int(len(renamed)),
-                     "dataset": kind, "columns": list(renamed.columns)}
+        for sheet in read_sheets(filename, content):
+            sheet_name, cells = sheet["name"], sheet["cells"]
+            cells = cells.dropna(axis=1, how="all")
+            entry = {"file": filename, "sheet": sheet_name, "rows": 0, "dataset": None, "columns": []}
             report.append(entry)
+            if sheet["hidden"]:
+                entry["note"] = "Hidden sheet; skipped"
+                continue
+            if cells.dropna(how="all").empty:
+                entry["note"] = "Empty sheet; skipped"
+                continue
+            header_row = find_header_row(cells)
+            if header_row is None:
+                entry["note"] = "No recognisable header row; skipped"
+                continue
+            raw = frame_from_cells(cells, header_row)
+            # header name -> worksheet column index (0-based), to apply merged cells later
+            positions = dict(zip(raw.columns, cells.columns))
+            pre_kind = identify_sheet(sheet_name, [norm_key(c).replace(" ", "_") for c in raw.columns])
+            mapping = map_columns([c for c in raw.columns if not c.startswith("_")], pre_kind)
+            renamed = raw.rename(columns=mapping)
+            positions = {mapping.get(k, k): v for k, v in positions.items()}
+            kind = pre_kind or identify_sheet(sheet_name, renamed.columns)
+            entry.update(dataset=kind, header_row=header_row + 1,
+                         columns=[c for c in renamed.columns if not c.startswith("_")])
+            renamed = renamed[~renamed.drop(columns=["_row", "_pos"]).isna().all(axis=1)]
+            entry["rows"] = int(len(renamed))
             if kind is None:
                 entry["note"] = "Sheet not recognised; skipped"
                 continue
@@ -284,7 +432,22 @@ def load_workbooks(files: list[tuple[str, bytes]], settings: Settings) -> tuple[
                     f"Sheet '{sheet_name}' ({kind}) is missing required column(s): {', '.join(missing)}",
                     entity_type="sheet", entity_id=f"{filename}:{sheet_name}", missing=missing))
                 continue
+            apply_merges(renamed, sheet["merges"], positions)
             cleaned = clean_frame(renamed, kind, settings)
+            is_total, empty = non_data_rows(cleaned, kind)
+            notes = []
+            if header_row:
+                notes.append(f"header found on row {header_row + 1}")
+            if is_total.any():
+                notes.append(f"{int(is_total.sum())} total row(s) ignored")
+            if empty.any():
+                notes.append(f"{int(empty.sum())} blank/section row(s) ignored")
+            if sheet["merges"]:
+                notes.append("merged cells filled down")
+            if notes:
+                entry["note"] = "; ".join(notes)
+            cleaned = cleaned[~is_total & ~empty].drop(columns=["_pos"])
+            entry["rows"] = int(len(cleaned))
             cleaned["_source"] = f"{filename}:{sheet_name}"
             collected.setdefault(kind, []).append(cleaned)
 
@@ -299,5 +462,5 @@ def load_workbooks(files: list[tuple[str, bytes]], settings: Settings) -> tuple[
                     "MISSING_KEY_FIELD", "low", "Data quality",
                     f"{kind.replace('_', ' ').title()} row {r['_row']} ({r['_source']}) has no {col.replace('_', ' ')}",
                     vendor_id=r.get("vendor_id"), entity_type=kind, entity_id=f"{r['_source']}#{r['_row']}",
-                    field=col))
+                    field=col, excel_row=r["_row"]))
     return data, report, findings

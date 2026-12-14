@@ -20,9 +20,12 @@ Claim rules
   DESCRIPTION_QTY_MISMATCH   "NN Nos." in the description differs from PO Qty
   DUPLICATE_PO_LINE          same PO + description + rate appears twice
   PO_HEADER_INCONSISTENT     one PO number with different vendor/date/project/region
-  EXTRA_KM_WITHOUT_BASE_SERVICE  "beyond NNN km" surcharge billed on a PO where no
-                             replacement in the top (NNN km) slab was billed
-  EXTRA_KM_HIGH_AVERAGE      surcharge km per top-slab replacement above the limit
+  EXTRA_KM_WITHOUT_BASE_SERVICE  "beyond NNN km" surcharge billed, but the vendor has no
+                             replacement in the NNN km slab billed on ANY PO
+  EXTRA_KM_ON_SEPARATE_PO    surcharge billed on a PO with no top-slab replacement, while the
+                             vendor's top-slab replacements are on other POs (verify per site)
+  EXTRA_KM_HIGH_AVERAGE      surcharge km per top-slab replacement above the limit (per PO, or
+                             across the vendor when the km sit on a separate PO)
   INVOICE_ACROSS_POS         one invoice number billed against more than one PO
   INVOICE_FORMAT_INCONSISTENT invoice number format differs from the vendor's usual one
 Tables
@@ -42,11 +45,15 @@ from ..findings import finding, has, records, to_jsonable
 
 CAT = "PO claims"
 
-RATE_RE = re.compile(r"rs\.?\s*([\d,]+(?:\.\d+)?)", re.I)
-NOS_RE = re.compile(r"(\d[\d,]*)\s*nos\b", re.I)
-UPTO_RE = re.compile(r"up\s*to\s*(\d+)\s*km", re.I)
-BEYOND_RE = re.compile(r"beyond\s*(\d+)\s*km", re.I)
-INVOICE_SPLIT_RE = re.compile(r"[,;/&\n]+")
+# "Rs. 3,700/-", "Rs 16 per km", "INR 4600", "₹5,800"
+RATE_RE = re.compile(r"(?:\brs\.?|\binr\b|₹)\s*([\d,]+(?:\.\d+)?)", re.I)
+# "200 Nos.", "50 nos", "30 No."
+NOS_RE = re.compile(r"(\d[\d,]*)\s*nos?\b", re.I)
+UPTO_RE = re.compile(r"up\s*to\s*(\d+)\s*k\.?m", re.I)
+BEYOND_RE = re.compile(r"beyond\s*(\d+)\s*k\.?m", re.I)
+# Several invoice numbers in one cell are separated by , ; new line, "&" or "and".
+# "/" is NOT a separator: numbers such as BIPL/26-27/006 contain it.
+INVOICE_SPLIT_RE = re.compile(r"[,;\n]+|\s+&\s+|&|\s+and\s+", re.I)
 
 
 # --------------------------------------------------------------------------- #
@@ -100,6 +107,9 @@ def check(data: dict[str, pd.DataFrame], s: Settings) -> tuple[list[dict], dict]
         return out, tables
 
     df = data["po_lines"].copy()
+    df = df[df["po_number"].notna()]  # rows without a PO number are reported as MISSING_KEY_FIELD
+    if df.empty:
+        return out, tables
     for c in ("vendor_id", "vendor_name", "po_date", "project_id", "region", "item_description",
               "basic_value", "gst_amount", "po_amount", "invoice_numbers", "billed_qty",
               "billed_value", "balance_qty", "balance_value", "currency"):
@@ -109,8 +119,9 @@ def check(data: dict[str, pd.DataFrame], s: Settings) -> tuple[list[dict], dict]
               "billed_value", "balance_qty", "balance_value"):
         df[c] = pd.to_numeric(df[c], errors="coerce")
 
-    parsed = df["item_description"].map(parse_description).apply(pd.Series)
+    parsed = pd.DataFrame(df["item_description"].map(parse_description).tolist(), index=df.index)
     df = pd.concat([df, parsed], axis=1)
+    df["_idx"] = df.index
     df["invoices"] = df["invoice_numbers"].map(split_invoices)
     df["line_id"] = df["po_number"].astype(str) + " / row " + df["_row"].astype(str)
 
@@ -126,7 +137,7 @@ def check(data: dict[str, pd.DataFrame], s: Settings) -> tuple[list[dict], dict]
     issues: dict[int, list[str]] = defaultdict(list)
 
     def flag(r, code, sev, msg, **extra):
-        issues[r.name].append(code)
+        issues[r["_idx"]].append(code)
         out.append(finding(code, sev, CAT, f"PO {r['po_number']} (Excel row {r['_row']}): {msg}",
                            vendor_id=r["vendor_id"], entity_type="po_line", entity_id=r["line_id"],
                            po_number=r["po_number"], excel_row=r["_row"],
@@ -139,7 +150,7 @@ def check(data: dict[str, pd.DataFrame], s: Settings) -> tuple[list[dict], dict]
     qty = lambda v: f"{v:,.0f}" if pd.notna(v) else "blank"  # noqa: E731
 
     # --- line-level rules ------------------------------------------------- #
-    for i, r in df.iterrows():
+    for r in df.to_dict("records"):
         if differs(r["basic_value"], r["expected_basic"]):
             flag(r, "LINE_VALUE_MISMATCH", "high",
                  f"Basic PO Value {money(r['basic_value'])} ≠ PO Qty {qty(r['po_qty'])} × Unit Price "
@@ -202,14 +213,22 @@ def check(data: dict[str, pd.DataFrame], s: Settings) -> tuple[list[dict], dict]
     # --- duplicates and PO header consistency ---------------------------- #
     df["_desc_key"] = df["item_description"].fillna("").str.lower().str.replace(r"\s+", " ", regex=True).str.strip()
     dup = df[df.duplicated(["po_number", "_desc_key", "unit_price"], keep=False)]
+    active = (df["po_qty"].fillna(0) != 0) | (df["billed_qty"].fillna(0) != 0) | (df["billed_value"].fillna(0) != 0)
     for _, g in dup.groupby(["po_number", "_desc_key", "unit_price"]):
+        if not active.loc[g.index].any():
+            continue  # repeated rate-card lines with nothing ordered or billed: no money at stake
+        first = g.iloc[0]
+        where = f"Excel row {first['_row']}" + (f" of {first['_source']}" if g["_source"].nunique() > 1 else "")
         for _, r in g.iloc[1:].iterrows():
             flag(r, "DUPLICATE_PO_LINE", "medium",
-                 f"same line (rate {money(r['unit_price'])}) already appears at Excel row {g['_row'].iloc[0]}")
+                 f"same line (rate {money(r['unit_price'])}) already appears at {where}; if both are real, "
+                 f"the PO quantity and billing are counted twice", first_row=first["_row"])
 
-    for po, g in df.groupby("po_number"):
-        diffs = {c: sorted(map(str, g[c].dropna().unique())) for c in ("vendor_id", "po_date", "project_id", "region")
-                 if g[c].dropna().nunique() > 1}
+    header_cols = ["vendor_id", "po_date", "project_id", "region"]
+    nuniq = df.groupby("po_number")[header_cols].nunique()
+    for po in nuniq.index[(nuniq > 1).any(axis=1)]:
+        g = df[df["po_number"] == po]
+        diffs = {c: sorted(map(str, g[c].dropna().unique())) for c in header_cols if g[c].dropna().nunique() > 1}
         if diffs:
             r = g.iloc[0]
             flag(r, "PO_HEADER_INCONSISTENT", "high",
@@ -217,54 +236,100 @@ def check(data: dict[str, pd.DataFrame], s: Settings) -> tuple[list[dict], dict]
                  conflicts=diffs)
 
     # --- distance surcharge vs base replacements -------------------------- #
-    for po, g in df.groupby("po_number"):
-        sur = g[g["line_type"] == "KM_SURCHARGE"]
+    # "Beyond 150 km" extra km is only payable on top of replacements billed in the
+    # 150 km slab. They are matched on the same PO first, then across the vendor's
+    # other POs (some vendors get a separate PO just for extra km).
+    sur_all = df[df["line_type"] == "KM_SURCHARGE"]
+    default_threshold = sur_all["surcharge_above_km"].dropna().max() if not sur_all.empty else None
+
+    service = df[(df["line_type"] == "SERVICE") & df["slab_km"].notna()]
+    slab_cache: dict = {}
+
+    def slab_totals(threshold):
+        """Billed replacements in slabs >= threshold, per PO and per vendor (computed once per threshold)."""
+        key = None if pd.isna(threshold) else float(threshold)
+        if key not in slab_cache:
+            top = service if key is None else service[service["slab_km"] >= key]
+            top = top[top["billed_qty"].fillna(0) > 0]
+            slab_cache[key] = (top.groupby("po_number")["billed_qty"].sum(),
+                               top.groupby("vendor_id")["billed_qty"].sum(),
+                               top.groupby("vendor_id")["po_number"].agg(lambda x: sorted(set(x))))
+        return slab_cache[key]
+
+    v_km_all = df[df["line_type"] == "KM_SURCHARGE"].groupby("vendor_id")["billed_qty"].sum()
+    vendor_checked = set()
+    for po, sur in sur_all.groupby("po_number"):
         km = sur["billed_qty"].fillna(0).sum()
         if km <= 0:
             continue
         threshold = sur["surcharge_above_km"].dropna().max()
-        base = g[(g["line_type"] == "SERVICE") & g["slab_km"].notna()]
-        top = base[base["slab_km"] >= threshold] if pd.notna(threshold) else base
-        top_qty = top["billed_qty"].fillna(0).sum()
+        if pd.isna(threshold):
+            threshold = default_threshold
+        slab = f"{threshold:g} km" if pd.notna(threshold) else "top"
         r = sur.iloc[0]
-        km_label = f"beyond {threshold:g} km" if pd.notna(threshold) else "per-km"
-        if top_qty == 0:
-            flag(r, "EXTRA_KM_WITHOUT_BASE_SERVICE", "high",
-                 f"{qty(km)} extra km billed as the {km_label} surcharge "
-                 f"(≈ {money(sur['billed_value'].fillna(0).sum())}), but no replacement in the "
-                 f"{'top' if pd.isna(threshold) else f'{threshold:g} km'} slab was billed on this PO",
-                 extra_km=km, base_replacements=top_qty)
-        else:
+        km_value = money(sur["billed_value"].fillna(0).sum())
+        per_po, per_vendor, vendor_pos = slab_totals(threshold)
+        top_qty = per_po.get(po, 0)
+        if top_qty > 0:
             avg = km / top_qty
             if avg > s.max_extra_km_per_replacement:
                 flag(r, "EXTRA_KM_HIGH_AVERAGE", "medium",
-                     f"{qty(km)} extra km over {qty(top_qty)} replacement(s) = {avg:,.1f} km each, above the "
-                     f"{s.max_extra_km_per_replacement:g} km review limit", extra_km=km,
-                     base_replacements=top_qty, avg_extra_km=avg)
+                     f"{qty(km)} extra km over {qty(top_qty)} replacement(s) in the {slab} slab = {avg:,.1f} km "
+                     f"each, above the {s.max_extra_km_per_replacement:g} km review limit",
+                     extra_km=km, base_replacements=top_qty, avg_extra_km=avg)
+            continue
+        vid = r["vendor_id"]
+        other_qty = per_vendor.get(vid, 0) if vid else 0   # this PO contributes 0 (top_qty == 0)
+        if other_qty == 0:
+            flag(r, "EXTRA_KM_WITHOUT_BASE_SERVICE", "high",
+                 f"{qty(km)} extra km ({km_value}) billed as a beyond-{slab} surcharge, but the vendor has no "
+                 f"replacement in the {slab} slab billed on this or any other PO",
+                 extra_km=km, base_replacements=0)
+            continue
+        other_pos = vendor_pos.get(vid, [])
+        flag(r, "EXTRA_KM_ON_SEPARATE_PO", "medium",
+             f"{qty(km)} extra km ({km_value}) billed on a PO with no replacement in the {slab} slab; the vendor's "
+             f"{qty(other_qty)} replacement(s) in the {slab} slab are on PO {', '.join(other_pos)}. Match each km claim "
+             f"to a site and replacement before paying",
+             extra_km=km, base_replacements_other_pos=other_qty, other_pos=other_pos)
+        # Average across the vendor (all POs), checked once per vendor.
+        if vid and vid not in vendor_checked:
+            vendor_checked.add(vid)
+            v_km = v_km_all.get(vid, 0)
+            v_top = per_vendor.get(vid, 0)
+            if v_top and v_km / v_top > s.max_extra_km_per_replacement:
+                flag(r, "EXTRA_KM_HIGH_AVERAGE", "medium",
+                     f"vendor {vid}: {qty(v_km)} extra km over {qty(v_top)} replacement(s) in the {slab} slab on all POs "
+                     f"= {v_km / v_top:,.1f} km each, above the {s.max_extra_km_per_replacement:g} km review limit",
+                     extra_km=v_km, base_replacements=v_top, avg_extra_km=v_km / v_top, scope="vendor")
 
     # --- invoice-level rules --------------------------------------------- #
-    inv_rows = df[["po_number", "vendor_id", "_row", "invoices", "billed_value", "billed_qty"]].explode("invoices")
+    inv_rows = df[["po_number", "vendor_id", "_row", "invoices", "billed_value", "billed_qty"]].assign(_idx=df.index)
+    inv_rows = inv_rows.explode("invoices")
     inv_rows = inv_rows[inv_rows["invoices"].notna()].reset_index(drop=True)
     inv_rows["vendor_id"] = inv_rows["vendor_id"].fillna("?")
     inv_table = []
-    for inv, g in inv_rows.groupby("invoices"):
+    for (vkey, inv), g in inv_rows.groupby(["vendor_id", "invoices"]):
         pos = sorted(g["po_number"].dropna().unique())
-        vid0 = None if g["vendor_id"].iloc[0] == "?" else g["vendor_id"].iloc[0]
+        vid0 = None if vkey == "?" else vkey
         inv_table.append({"invoice_number": inv, "vendor_id": vid0, "po_numbers": ", ".join(pos),
                           "lines": len(g), "excel_rows": ", ".join(map(str, g["_row"])),
-                          "shared_lines": int((df.loc[df["_row"].isin(g["_row"]), "invoices"].map(len) > 1).sum()),
+                          "shared_lines": int((df.loc[g["_idx"], "invoices"].map(len) > 1).sum()),
                           "billed_value_of_lines": float(g["billed_value"].fillna(0).sum())})
         if len(pos) > 1:
             out.append(finding("INVOICE_ACROSS_POS", "medium", CAT,
                                f"Invoice {inv} is billed against {len(pos)} POs ({', '.join(pos)}) — "
                                f"confirm it is not claimed twice",
                                vendor_id=vid0, entity_type="invoice", entity_id=inv, po_numbers=pos))
-    for vid, g in inv_rows.drop_duplicates("invoices").groupby("vendor_id"):
+    for vid, g in inv_rows.drop_duplicates(["vendor_id", "invoices"]).groupby("vendor_id"):
         shapes = Counter(g["invoices"].map(invoice_pattern))
         if len(shapes) > 1:
-            usual, _ = shapes.most_common(1)[0]
+            usual, usual_n = shapes.most_common(1)[0]
+            # Only judge "unusual" against a clear habit: >= 3 invoices in the usual
+            # format and at least twice as many as the odd one.
             for inv in g["invoices"]:
-                if invoice_pattern(inv) != usual:
+                pat = invoice_pattern(inv)
+                if pat != usual and usual_n >= 3 and shapes[pat] * 2 <= usual_n:
                     out.append(finding("INVOICE_FORMAT_INCONSISTENT", "low", CAT,
                                        f"Invoice {inv} does not follow vendor {vid}'s usual numbering "
                                        f"({usual.replace('9', '#')}) — verify it is a genuine vendor invoice",
@@ -297,8 +362,8 @@ def check(data: dict[str, pd.DataFrame], s: Settings) -> tuple[list[dict], dict]
         flagged_lines=("status", lambda x: int((x == "FLAGGED").sum())),
     ).reset_index()
     summary["billed_pct"] = summary["billed_value"] / summary["basic_value"].where(summary["basic_value"] > 0) * 100
-    summary["invoices"] = summary["po_number"].map(
-        lambda p: ", ".join(dict.fromkeys(i for lst in df.loc[df["po_number"] == p, "invoices"] for i in lst)))
+    inv_by_po = inv_rows.groupby("po_number")["invoices"].agg(lambda x: ", ".join(dict.fromkeys(x)))
+    summary["invoices"] = summary["po_number"].map(inv_by_po).fillna("")
     tables["po_summary"] = records(summary.sort_values("po_date"))
     tables["invoice_summary"] = to_jsonable(inv_table)
     return out, tables

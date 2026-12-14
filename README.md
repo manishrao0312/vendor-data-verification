@@ -31,8 +31,9 @@ npm run dev
 ```
 Open http://localhost:5173. It starts blank: drop the Excel file → **Run verification**, and only then are the files processed and the results shown.
 
-**4. Tests** (optional): `cd backend` then `python -m pytest -q`. 6 tests run: your real file, a copy with
-planted errors, the multi-sheet layout, and the API against MongoDB (using a throw-away
+**4. Tests** (optional): `cd backend` then `python -m pytest -q`. 8 tests run: your real file, a copy with
+planted errors, a "messy export" of the same layout (title rows, merged PO cells, Grand Total row,
+`/` in invoice numbers, CGST+SGST columns), the same file uploaded twice, the multi-sheet layout, and the API against MongoDB (using a throw-away
 `vendor_verification_test` database that is deleted afterwards).
 
 To use a different MongoDB: `set MONGO_URI=mongodb://host:27017` and `set MONGO_DB=name` before starting the backend.
@@ -45,7 +46,7 @@ Database **`vendor_verification`**:
 |--------------|-----------------------------------|----------|
 | `runs`       | upload (verification run)         | run_id, created_at, files, settings used, summary totals, which sheets were read |
 | `findings`   | discrepancy                       | run_id, check, severity, category, vendor_id, entity_id, message, details (evidence) |
-| `run_tables` | result table                      | run_id, name (`po_summary`, `po_line_items`, `invoice_summary`, `vendor_risk`, …), rows |
+| `run_tables` | part of a result table (2,000 rows) | run_id, name, part (`po_summary`, `po_line_items`, `invoice_summary`, `vendor_risk`, …), rows |
 | `records`    | cleaned input row                 | run_id, dataset (`po_lines`, …), the cleaned columns |
 
 Useful Compass filters: `{severity: "high"}` on `findings`, or `{run_id: "<id>", check: "OVER_BILLED_QTY"}`.
@@ -66,13 +67,25 @@ It is read as the **`po_lines`** dataset: one row per PO line. Column mapping:
 | Product | item_description | | Balance Value | balance_value |
 | PO Qty / Currency / Unit Price | po_qty / currency / unit_price | | | |
 
+**Bigger files in this layout** (thousands of rows, many POs and vendors) work the same way. The reader also copes with:
+- title/logo rows above the header (the header row is found automatically in the first 25 rows);
+- PO / vendor / date cells merged down several lines (filled down; amounts are never copied);
+- blank rows, section rows and **Total / Grand Total** rows (ignored, so totals are not counted twice);
+- headers with units, e.g. `Basic PO Value (INR)`; GST split into CGST + SGST / IGST (summed);
+- invoice numbers with `/` such as `BIPL/26-27/006`; several per cell separated by `,` `;` `&` or new lines;
+- several files or sheets in one upload (identical lines in two files are flagged as DUPLICATE_PO_LINE).
+
+Measured: 10,200 rows (600 POs, 5 vendors) verified in about 9 seconds. The dashboard pages tables
+(100 rows a page) and findings (50 at a time).
+
 From the **Product** text the code also reads the rate (`Rs. 3,700/-`), the quantity (`200 Nos.`), the
 distance slab (`Upto 75 kms`) and the surcharge (`Beyond 150kms … Rs. 16 per km`).
 
 **Result on the current file** (17 lines, 5 POs, PO value ₹39,58,900, billed ₹4,07,540):
 - All arithmetic is consistent: qty × rate, 18% GST, totals, billed values and balances.
-- ▲ **High: PO 1162600105, row 5.** 490 km of "beyond 150 km" surcharge (₹7,840) is billed,
-  but no RRH replacement at all is billed on that PO. The extra-km charge has no base job.
+- ■ **Medium: PO 1162600105, row 5.** 490 km of "beyond 150 km" surcharge (₹7,840) is billed on a PO
+  with no replacement billed. The vendor's 13 replacements in the 150 km slab are on PO 1162501738
+  (37.7 extra km each on average). Match each km claim to a site before paying.
 - ● **Low: invoice `25260043`.** It does not match the vendor's usual numbering `26-27-BIPL-###`.
   Check that it is a genuine vendor invoice.
 
@@ -93,9 +106,10 @@ distance slab (`Upto 75 kms`) and the surcharge (`Beyond 150kms … Rs. 16 per k
 | | DESCRIPTION_QTY_MISMATCH | medium | PO Qty differs from "NN Nos." in the description |
 | | DUPLICATE_PO_LINE | medium | Same PO + description + rate twice |
 | | PO_HEADER_INCONSISTENT | high | Lines of one PO disagree on vendor/date/project/region |
-| | EXTRA_KM_WITHOUT_BASE_SERVICE | high | Beyond-150 km surcharge billed with no 150-km-slab replacement billed on that PO |
-| | EXTRA_KM_HIGH_AVERAGE | medium | Extra km per 150-km replacement above the limit (default 100 km) |
-| | INVOICE_ACROSS_POS | medium | One invoice number used on several POs |
+| | EXTRA_KM_WITHOUT_BASE_SERVICE | high | Beyond-150 km surcharge billed, but the vendor has no 150-km-slab replacement billed on ANY PO |
+| | EXTRA_KM_ON_SEPARATE_PO | medium | Surcharge on a PO with no 150-km replacement; the vendor's replacements are on other POs |
+| | EXTRA_KM_HIGH_AVERAGE | medium | Extra km per 150-km replacement above the limit (default 100 km), per PO or per vendor |
+| | INVOICE_ACROSS_POS | medium | One vendor's invoice number used on several POs |
 | | INVOICE_FORMAT_INCONSISTENT | low | Invoice number pattern differs from the vendor's usual one |
 | **Budget & PO** | DUPLICATE_PO, INVALID_PO_AMOUNT, PO_WITHOUT_BUDGET, BUDGET_EXCEEDED, INVOICED_OVER_BUDGET, BUDGET_NEAR_LIMIT | | POs vs allocated budget per vendor (and project) |
 | **Invoices** | DUPLICATE_INVOICE, POSSIBLE_DUPLICATE_INVOICE, INVOICE_UNKNOWN_PO, INVOICE_VENDOR_MISMATCH, INVOICE_BEFORE_PO, INVALID_INVOICE_AMOUNT, EXCESS_INVOICE_CLAIM | | Part invoices summed per PO (duplicates removed) and compared with the PO value |

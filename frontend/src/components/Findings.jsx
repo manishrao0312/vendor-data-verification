@@ -51,7 +51,9 @@ export default function FindingsPage({ findings, initialCheck = "" }) {
   const [cat, setCat] = useState("");
   const [chk, setChk] = useState(initialCheck);
   const [q, setQ] = useState("");
+  const [limit, setLimit] = useState(50);
   useEffect(() => setChk(initialCheck), [initialCheck]);
+  useEffect(() => setLimit(50), [sev, cat, chk, q]);
 
   const counts = useMemo(() => {
     const c = { "": findings.length, high: 0, medium: 0, low: 0 };
@@ -102,8 +104,13 @@ export default function FindingsPage({ findings, initialCheck = "" }) {
         <span className="spacer" />
         <span className="muted">{shown.length} of {findings.length}</span>
       </div>
-      {shown.length ? shown.map((f) => <FindingCard key={f.finding_no} f={f} />)
+      {shown.length ? shown.slice(0, limit).map((f) => <FindingCard key={f.finding_no} f={f} />)
         : <div className="panel empty-inline">No findings match the filters.</div>}
+      {shown.length > limit && (
+        <button className="btn ghost" onClick={() => setLimit(limit + 50)}>
+          Show 50 more ({shown.length - limit} remaining)
+        </button>
+      )}
     </div>
   );
 }

@@ -351,3 +351,5 @@ tr.row-dim td { color: var(--text-3); }
   .po-val { grid-column: 2; text-align: left; }
   .settings-grid { grid-template-columns: 1fr; }
 }
+
+.pager { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--border); }

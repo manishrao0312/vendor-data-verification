@@ -21,7 +21,12 @@ export default function Overview({ run, findings, tables, go }) {
   const sev = s.by_severity;
   const attention = findings.filter((f) => f.severity !== "low").slice(0, 4);
   const lowCount = findings.filter((f) => f.severity === "low").length;
-  const poRows = tables.po_summary || [];
+  const allPos = tables.po_summary || [];
+  // With many POs, chart the 12 largest by value; the PO Summary page lists all of them.
+  const PO_CHART_MAX = 12;
+  const poRows = allPos.length > PO_CHART_MAX
+    ? [...allPos].sort((a, b) => (b.basic_value || 0) - (a.basic_value || 0)).slice(0, PO_CHART_MAX)
+    : allPos;
 
   return (
     <div className="stack">
@@ -84,10 +89,12 @@ export default function Overview({ run, findings, tables, go }) {
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h3>Billing progress by PO</h3>
+              <h3>Billing progress by PO{allPos.length > PO_CHART_MAX ? ` (largest ${PO_CHART_MAX} of ${allPos.length})` : ""}</h3>
               <p className="muted">Bar length = basic PO value · filled part = billed. Click a PO to open its lines.</p>
             </div>
-            <button className="btn ghost sm" onClick={() => go("po_summary")}>PO table <Icon name="chevron" size={14} /></button>
+            <button className="btn ghost sm" onClick={() => go("po_summary")}>
+              {allPos.length > PO_CHART_MAX ? `All ${allPos.length} POs` : "PO table"} <Icon name="chevron" size={14} />
+            </button>
           </div>
           <PoBillingChart rows={poRows} onSelect={(po) => go("po_line_items", { po })} />
         </section>

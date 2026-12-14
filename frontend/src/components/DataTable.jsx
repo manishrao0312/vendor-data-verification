@@ -1,7 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Icon from "../icons.jsx";
 import { formatCell, isNumericKey, label } from "../format.js";
 import { StatusBadge } from "./Badges.jsx";
+
+const PAGE_SIZE = 100;
 
 // Generic sortable / searchable table used for every result table.
 //   columns   optional list of keys (default: every key in the rows)
@@ -12,6 +14,7 @@ export default function DataTable({ rows, columns, render = {}, statusKey = "sta
                                     wide = ["description", "issues", "message", "top_checks"], empty = "No records" }) {
   const [sort, setSort] = useState({ key: null, dir: 1 });
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(0);
 
   const cols = useMemo(() => {
     if (columns) return columns.filter((c) => rows.some((r) => c in r));
@@ -38,6 +41,9 @@ export default function DataTable({ rows, columns, render = {}, statusKey = "sta
   }, [rows, cols, q, sort]);
 
   const toggle = (key) => setSort((s) => ({ key, dir: s.key === key ? -s.dir : 1 }));
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
+  useEffect(() => setPage(0), [q, sort, rows]);
+  const visible = shown.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
   return (
     <div className="panel table-panel">
@@ -66,7 +72,7 @@ export default function DataTable({ rows, columns, render = {}, statusKey = "sta
               </tr>
             </thead>
             <tbody>
-              {shown.map((r, i) => (
+              {visible.map((r, i) => (
                 <tr key={i} className={r[statusKey] === "FLAGGED" ? "row-flagged" : r[statusKey] === "NOT_ORDERED" ? "row-dim" : ""}>
                   {cols.map((c) => (
                     <td key={c} className={typeof r[c] === "number" ? "num" : wide.includes(c) ? "wrap" : ""}
@@ -83,6 +89,15 @@ export default function DataTable({ rows, columns, render = {}, statusKey = "sta
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {pages > 1 && (
+        <div className="pager">
+          <button className="btn ghost sm" disabled={page === 0} onClick={() => setPage(page - 1)}>‹ Prev</button>
+          <span className="muted">
+            Rows {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, shown.length)} of {shown.length} · page {page + 1} of {pages}
+          </span>
+          <button className="btn ghost sm" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Next ›</button>
         </div>
       )}
     </div>

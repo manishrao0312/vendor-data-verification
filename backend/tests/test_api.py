@@ -49,8 +49,9 @@ def test_upload_and_read_back(client):
     assert run["settings"]["max_extra_km_per_replacement"] == 50
 
     assert any(x["run_id"] == rid for x in client.get("/api/runs").json())
-    high = client.get(f"/api/runs/{rid}/findings", params={"severity": "high"}).json()
-    assert [f["check"] for f in high] == ["EXTRA_KM_WITHOUT_BASE_SERVICE"]
+    medium = client.get(f"/api/runs/{rid}/findings", params={"severity": "medium"}).json()
+    assert [f["check"] for f in medium] == ["EXTRA_KM_ON_SEPARATE_PO"]
+    assert client.get(f"/api/runs/{rid}/findings", params={"severity": "high"}).json() == []
     tables = client.get(f"/api/runs/{rid}/tables").json()
     assert len(tables["po_summary"]) == 5 and len(tables["po_line_items"]) == 17
     assert len(client.get(f"/api/runs/{rid}/records/po_lines").json()) == 17

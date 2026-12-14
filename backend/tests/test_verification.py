@@ -56,8 +56,11 @@ def test_real_file():
     res = run_verification([(REAL_FILE.name, REAL_FILE.read_bytes())])
     assert res["datasets"] == {"po_lines": 17}
     c = checks(res)
-    assert set(c) == {"EXTRA_KM_WITHOUT_BASE_SERVICE", "INVOICE_FORMAT_INCONSISTENT"}
-    assert c["EXTRA_KM_WITHOUT_BASE_SERVICE"][0]["details"]["po_number"] == "1162600105"
+    assert set(c) == {"EXTRA_KM_ON_SEPARATE_PO", "INVOICE_FORMAT_INCONSISTENT"}
+    km = c["EXTRA_KM_ON_SEPARATE_PO"][0]
+    assert km["severity"] == "medium" and km["details"]["po_number"] == "1162600105"
+    assert km["details"]["extra_km"] == 490 and km["details"]["base_replacements_other_pos"] == 13
+    assert km["details"]["other_pos"] == ["1162501738"]
     assert c["INVOICE_FORMAT_INCONSISTENT"][0]["entity_id"] == "25260043"
     t = res["summary"]["totals"]
     assert (t["purchase_orders"], t["po_basic_value"], t["po_value"], t["billed_value"]) == \
@@ -195,4 +198,69 @@ def test_multi_sheet_rules_fire():
 def test_unrecognised_sheet_is_reported():
     res = run_verification([("x.xlsx", xlsx({"Notes": pd.DataFrame({"foo": [1], "bar": [2]})}))])
     assert res["datasets"] == {}
-    assert res["sheets"][0]["note"].startswith("Sheet not recognised")
+    assert res["sheets"][0]["note"].endswith("skipped")
+
+
+# --------------------------------------------------------------------------- #
+# Real-world export quirks in the PO claimed-details layout
+# --------------------------------------------------------------------------- #
+
+def messy_export() -> bytes:
+    """Same 19-column layout, written the way ERP/Excel exports often are."""
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Claims Apr-26"
+    heads = ["Vendor Code", "Vendor Name", "Region", "Service PO No.", "Service PO Date", "Project",
+             "Customer PO Reference", "Product", "PO Qty", "Currency", "Unit Price", "Basic PO Value (INR)",
+             "CGST", "SGST", "PO Value (INR)", "Vendor Invoice No.", "Billed Qty", "Billed Value",
+             "Balance Qty", "Balance Value"]
+    ws.append(["Bujjamma Infra - PO Claimed Details"])                      # row 1: title
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(heads))
+    ws.append([])                                                            # row 2: blank
+    ws.append(heads)                                                         # row 3: header
+
+    def row(vc, vn, po, desc, q, price, inv, b):
+        basic = q * price
+        return [vc, vn, "South", po, datetime(2026, 7, 1), "BSNL_TCS", "BSNL_TCS", desc, q, "INR", price,
+                basic, basic * 0.09, basic * 0.09, basic * 1.18, inv, b, b * price, q - b, basic - b * price]
+
+    ws.append(row(707504, "Bujjamma Infra Pvt Ltd", 1162700001,
+                  "Upto 25kms - 100 Nos. at INR 3,700/-", 100, 3700, "BIPL/26-27/010", 10))   # row 4
+    ws.append(row(None, None, None, "Upto 75 kms - 50 Nos. at Rs. 4,600/-", 50, 4600, "BIPL/26-27/011", 5))
+    ws.append(row(None, None, None, "Upto 150 kms - 20 Nos. at Rs. 5,800/-", 20, 5800, "INV-1", 2))   # row 6
+    for col in (1, 2, 3, 4, 5, 6, 7):                                        # PO header merged down rows 4-6
+        ws.merge_cells(start_row=4, start_column=col, end_row=6, end_column=col)
+    ws.append([])                                                            # row 7: blank
+    ws.append(row(800100, "Other Infra", 1162700002,
+                  "Upto 25kms - 10 Nos. at Rs. 3,700/-", 10, 3700, "INV-1", 1))                # row 8
+    total = ["", "Grand Total"] + [""] * 6 + [180, "", "", 753000, 67770, 67770, 888540, "", 18, 75300, 162, 677700]
+    ws.append(total)                                                         # row 9: total row
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_messy_export_is_read_correctly():
+    res = run_verification([("claims_apr.xlsx", messy_export())])
+    sheet = res["sheets"][0]
+    assert sheet["dataset"] == "po_lines" and sheet["header_row"] == 3 and sheet["rows"] == 4
+    assert "1 total row(s) ignored" in sheet["note"] and "merged cells filled down" in sheet["note"]
+    assert res["findings"] == [], [f["message"] for f in res["findings"]]   # every line is correct
+
+    lines = {r["excel_row"]: r for r in res["tables"]["po_line_items"]}
+    assert sorted(lines) == [4, 5, 6, 8]                       # true Excel rows, blank/total skipped
+    assert {lines[r]["po_number"] for r in (4, 5, 6)} == {"1162700001"}   # merged PO filled down
+    assert lines[4]["desc_rate"] == 3700                       # "INR 3,700" read
+    assert lines[4]["invoice_list"] == "BIPL/26-27/010"        # "/" kept inside the number
+    t = res["summary"]["totals"]
+    assert t["po_value"] == 888540 and t["billed_value"] == 75300   # Grand Total row not double-counted
+    inv = {(r["vendor_id"], r["invoice_number"]) for r in res["tables"]["invoice_summary"]}
+    assert ("707504", "INV-1") in inv and ("800100", "INV-1") in inv   # same number, two vendors: no clash
+
+
+def test_same_lines_in_two_files_are_flagged():
+    data = messy_export()
+    res = run_verification([("a.xlsx", data), ("b.xlsx", data)])
+    dups = [f for f in res["findings"] if f["check"] == "DUPLICATE_PO_LINE"]
+    assert len(dups) == 4 and all("of a.xlsx" in f["message"] for f in dups)
