@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MongoDB Compass setup</title>
+<meta name="claude:search" content="A beginner's step-by-step guide for a laptop that has only MongoDB Compass: getting a MongoDB server from IT or Atlas, connecting Compass with a connection string, running the vendor verification app, and finding its data in Compass. Includes a drawn connection screen, copyable commands, filters to type and a fix-it table for common errors. Dark plum page with rose highlights, like a setup checklist or onboarding guide.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1a0f1f;--bg2:#24152b;--line:#3a2742;--ink:#fff;--soft:#d9cfe0;--rose:#ff8fa3;--dusk:#8f7aa8;--ok:#0aac23}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.alt{background:var(--bg2)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-weight:300;font-size:clamp(34px,5.2vw,54px);max-width:17ch}
+h2{font-weight:300;font-size:clamp(28px,3.6vw,40px);margin-bottom:18px}
+h3{font-weight:600;font-size:19px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch;color:var(--soft)}
+a{color:var(--rose)}
+b{color:#fff}
+code{font:14px/1.4 ui-monospace,Consolas,monospace;color:var(--rose);overflow-wrap:anywhere}
+nav{position:sticky;top:0;z-index:5;background:rgb(26 15 31/.94);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:6px;max-width:1240px;margin:0 auto;padding:8px max(5vw,16px);overflow-x:auto}
+nav a{flex:none;color:var(--soft);text-decoration:none;padding:10px 12px;border-radius:8px;font-size:15px}
+nav a:hover,nav a:focus-visible{background:var(--bg2);color:#fff;outline:2px solid var(--dusk)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(24px,4vw,56px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:1fr}}
+.lede{font-size:18px;margin-top:16px}
+.facts{display:grid;gap:14px;margin-top:24px}
+.facts div{border-top:1px solid var(--line);padding-top:10px}
+.facts span{display:block;color:var(--dusk);font-size:14px}
+.facts code{font-size:16px}
+figure{margin:0}
+figure svg{display:block;width:100%;height:auto}
+figcaption{color:var(--dusk);font-size:14px;margin-top:10px}
+ol.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+ol.steps>li{counter-increment:s;display:grid;grid-template-columns:52px minmax(0,1fr);gap:16px;padding:22px 0;border-top:1px solid var(--line)}
+ol.steps>li::before{content:counter(s);font:300 36px/1 "Inter Tight",sans-serif;color:var(--rose)}
+ul{margin:6px 0 10px;padding-left:20px;color:var(--soft)}
+li{margin:4px 0}
+pre{background:#120a16;border:1px solid var(--line);border-radius:10px;padding:14px;padding-right:96px;overflow-x:auto;margin:0}
+pre code{color:#f2e9f6}
+.code{position:relative;margin:10px 0 12px}
+.code button{position:absolute;top:8px;right:8px;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--dusk);background:var(--bg2);color:#fff;font:14px Inter,sans-serif;cursor:pointer}
+.code button:focus-visible{outline:2px solid var(--rose)}
+.note{color:var(--dusk);font-size:15px}
+.good{color:var(--ok);font-weight:600}
+.tblw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dusk);font-weight:600}
+td{color:var(--soft)}
+footer{color:var(--dusk);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--dusk)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap hero">
+<div>
+<h1>Compass is only the window. You also need a MongoDB server to look into.</h1>
+<p class="lede">On an office laptop with only Compass installed, the database has to live somewhere else: on an office server, or in MongoDB Atlas (cloud). Get one connection string, and both the app and Compass use it.</p>
+<div class="facts">
+<div><span>The one thing you need</span><b>A connection string</b>, from IT or from Atlas</div>
+<div><span>The app uses it</span><code>$env:MONGO_URI = "…"</code> before starting the backend</div>
+<div><span>Compass uses the same one</span>paste it into New Connection → URI</div>
+<div><span>Database the app creates by itself</span><code>vendor_verification</code></div>
+</div>
+</div>
+<figure>
+<svg viewBox="0 0 560 400" role="img" aria-label="A drawing of the Compass connection screen with the URI mongodb://localhost:27017 typed in and the Connect button highlighted, and the vendor_verification database with four collections in the sidebar after connecting.">
+<g font-family="Inter,sans-serif">
+<rect x="6" y="10" width="548" height="380" rx="14" fill="#f6f4f8"/>
+<rect x="6" y="10" width="548" height="40" rx="14" fill="#e4dfe9"/>
+<rect x="6" y="36" width="548" height="14" fill="#e4dfe9"/>
+<circle cx="30" cy="30" r="6" fill="#ff5f57"/><circle cx="50" cy="30" r="6" fill="#febc2e"/><circle cx="70" cy="30" r="6" fill="#28c840"/>
+<text x="280" y="35" text-anchor="middle" font-size="13" fill="#5a4d63">MongoDB Compass</text>
+<rect x="6" y="50" width="170" height="340" fill="#ece7f0"/>
+<text x="20" y="78" font-size="12" font-weight="600" fill="#5a4d63">office or Atlas server</text>
+<text x="20" y="106" font-size="13" font-weight="600" fill="#1a0f1f">▾ vendor_verification</text>
+<text x="38" y="132" font-size="12.5" fill="#3a2742">runs</text>
+<text x="38" y="156" font-size="12.5" fill="#3a2742">findings</text>
+<text x="38" y="180" font-size="12.5" fill="#3a2742">run_tables</text>
+<text x="38" y="204" font-size="12.5" fill="#3a2742">records</text>
+<text x="20" y="236" font-size="12" fill="#8a7d93">▸ admin</text>
+<text x="20" y="258" font-size="12" fill="#8a7d93">▸ config</text>
+<text x="20" y="280" font-size="12" fill="#8a7d93">▸ local</text>
+<text x="200" y="90" font-size="20" font-weight="600" fill="#1a0f1f">New Connection</text>
+<text x="200" y="128" font-size="12" font-weight="600" fill="#5a4d63">URI</text>
+<rect x="200" y="138" width="334" height="44" rx="8" fill="#fff" stroke="#ff5c7a" stroke-width="2"/>
+<text x="214" y="166" font-size="13" fill="#1a0f1f" font-family="Consolas,monospace">mongodb+srv://you:•••@cluster0…</text>
+<text x="200" y="208" font-size="12" fill="#8a7d93">Advanced options: leave as they are</text>
+<rect x="200" y="226" width="160" height="34" rx="8" fill="#fff" stroke="#c9bfd2"/>
+<text x="280" y="248" text-anchor="middle" font-size="13" fill="#3a2742">Save</text>
+<rect x="374" y="226" width="160" height="34" rx="8" fill="#00684a"/>
+<text x="454" y="248" text-anchor="middle" font-size="13" font-weight="600" fill="#fff">Connect</text>
+<path d="M454 318 L454 270" stroke="#ff5c7a" stroke-width="2.5"/>
+<path d="M447 278 L454 266 L461 278z" fill="#ff5c7a"/>
+<text x="454" y="338" text-anchor="middle" font-size="13" font-weight="600" fill="#c2224a">click once</text>
+<path d="M176 156 L240 300" stroke="#ff5c7a" stroke-width="2.5" stroke-dasharray="5 5"/>
+<text x="250" y="316" font-size="13" font-weight="600" fill="#c2224a">appears after your</text>
+<text x="250" y="334" font-size="13" font-weight="600" fill="#c2224a">first upload</text>
+</g>
+</svg>
+<figcaption>A simplified drawing of Compass, not a screenshot. The string shown is a shortened example. Button colours and positions differ a little between Compass versions.</figcaption>
+</figure>
+</div>
+</header>
+
+<nav aria-label="Sections"><div class="scroll">
+<a href="#install">Get a server</a><a href="#connect">Connect</a><a href="#app">Run the app</a><a href="#look">Look in Compass</a><a href="#fix">If something breaks</a>
+</div></nav>
+
+<section class="band alt" id="install">
+<div class="wrap">
+<h2>First, get a server: pick one of three</h2>
+<p>Compass can't store anything by itself, and the app can't run without a database. On an office laptop without admin rights, you can't install MongoDB Server, so use one of these. Go in this order.</p>
+<ol class="steps">
+<li><div><h3>Ask IT for a MongoDB database (best for office data)</h3>
+<p>Vendor names, PO numbers and invoice values are company data, so an office server is the safest place. Send IT something like:</p>
+<div class="code"><button type="button">Copy</button><pre><code>Hi, I need a MongoDB database for an internal vendor-verification tool.
+Could you give me:
+- a connection string (mongodb://... or mongodb+srv://...)
+- a user with read/write access to a database named vendor_verification
+- confirmation that my laptop can reach it (port 27017 or the Atlas port)
+Thanks</code></pre></div>
+<p>They'll send back a string like <code>mongodb://username:password@db-server.company.local:27017/?authSource=admin</code>. This is an example: use exactly what IT gives you.</p></div></li>
+<li><div><h3>MongoDB Atlas free cluster (cloud, no install)</h3>
+<p><b>Ask your manager first</b>: this puts vendor data on MongoDB's cloud servers, and many offices don't allow that.</p>
+<ul>
+<li>Sign up at <a href="https://www.mongodb.com/cloud/atlas/register">mongodb.com/cloud/atlas/register</a> and create a <b>free</b> cluster (512 MB, enough for many runs). Pick a region near you, such as Mumbai.</li>
+<li><b>Database Access</b> → add a database user with a password. Write the password down.</li>
+<li><b>Network Access</b> → Add IP Address → <b>Add current IP address</b>. If you work from different networks, you'll need to add each one.</li>
+<li><b>Connect</b> → Compass → copy the string. It looks like <code>mongodb+srv://you:&lt;password&gt;@cluster0.abcde.mongodb.net/</code>. Replace <code>&lt;password&gt;</code> with your real password.</li>
+</ul>
+<p class="note">If the office network blocks it, Compass will time out. Then only option 1 or 3 works.</p></div></li>
+<li><div><h3>A computer that has MongoDB Server (like your home laptop)</h3>
+<p>The other laptop already runs MongoDB 8.2 as a service at <code>mongodb://localhost:27017</code>, so you can run the whole app there. Connecting the office laptop to it over the network is possible but needs network and firewall changes. Skip that unless IT helps.</p></div></li>
+</ol>
+<p class="note">Nothing in the app's code changes between these options. Only the connection string changes. The app also still needs Python 3.11 and Node.js 22, which usually install without admin rights ("install for me only"). If they're blocked too, ask IT for them in the same message.</p>
+</div>
+</section>
+
+<section class="band" id="connect">
+<div class="wrap">
+<h2>Connect Compass</h2>
+<ol class="steps">
+<li><div><h3>Open Compass and click "Add new connection"</h3><p>Some versions open straight onto the New Connection screen.</p></div></li>
+<li><div><h3>Paste your connection string into URI</h3>
+<p>Use the string from IT or Atlas, with the real password in it. Compass reads the server, user and password out of it, so you don't fill any other boxes.</p>
+<p class="note">Only on a computer that has MongoDB Server installed is it the short <code>mongodb://localhost:27017</code>, with no password.</p></div></li>
+<li><div><h3>Click Save, give it a name such as "Vendor DB", then click Connect</h3><p>On your own server you may see <code>admin</code>, <code>config</code> and <code>local</code>, which belong to MongoDB itself, so leave them alone. On Atlas you'll see <code>sample_mflix</code> only if you loaded sample data.</p></div></li>
+<li><div><h3>Don't create a database by hand</h3><p><code>vendor_verification</code> appears by itself after your first upload in the app. If you don't see it, press the refresh icon next to Databases.</p></div></li>
+</ol>
+</div>
+</section>
+
+<section class="band alt" id="app">
+<div class="wrap">
+<h2>Run the app (this is how data gets in)</h2>
+<ol class="steps">
+<li><div><h3>Get the code (first time only)</h3>
+<div class="code"><button type="button">Copy</button><pre><code>git clone https://github.com/manishrao0312/vendor-data-verification.git
+cd vendor-data-verification</code></pre></div>
+<p class="note">On your laptop the code is already at <code>C:\Users\DELL\Desktop\dataa</code>.</p></div></li>
+<li><div><h3>Terminal 1: tell the app where the database is, then start the backend</h3>
+<div class="code"><button type="button">Copy</button><pre><code>cd backend
+pip install -r requirements.txt
+$env:MONGO_URI = "paste-your-connection-string-here"
+python -m uvicorn app.main:app --reload --port 8000</code></pre></div>
+<p>This is PowerShell. Put the same string you used in Compass between the quotes. <code>$env:MONGO_URI</code> lasts only while this window is open, so type it again each time you open a new terminal. Leave the window open. Run <code>pip install</code> only the first time. To check it works, open <code>http://localhost:8000/api/health</code> in a browser: it should show <code>"status":"ok"</code>.</p></div></li>
+<li><div><h3>Terminal 2: start the dashboard</h3>
+<div class="code"><button type="button">Copy</button><pre><code>cd frontend
+npm install
+npm run dev</code></pre></div>
+<p>Run <code>npm install</code> only the first time. Leave this window open too.</p></div></li>
+<li><div><h3>Upload in the browser</h3><p>Open <code>http://localhost:5173</code>, drop the Excel file, and press <b>Run verification</b>. That one click cleans the file, runs the checks and saves everything into MongoDB.</p></div></li>
+<li><div><h3>Back in Compass, refresh</h3><p><code>vendor_verification</code> now has 4 collections with your run in them.</p></div></li>
+</ol>
+</div>
+</section>
+
+<section class="band" id="look">
+<div class="wrap">
+<h2>What to look at in Compass</h2>
+<div class="tblw"><table class="stack">
+<thead><tr><th>Collection</th><th>What's in it</th><th>Type this in the Filter bar</th></tr></thead>
+<tbody>
+<tr><td><code>runs</code></td><td>One document per upload: time, file names, settings, totals</td><td><code>{}</code> to see every upload</td></tr>
+<tr><td><code>findings</code></td><td>One document per problem the checks found</td><td><code>{severity: "high"}</code></td></tr>
+<tr><td><code>findings</code></td><td>Only one upload's problems (copy run_id from <code>runs</code>)</td><td><code>{run_id: "7ba84de12050"}</code></td></tr>
+<tr><td><code>findings</code></td><td>One kind of problem</td><td><code>{check: "EXTRA_KM_ON_SEPARATE_PO"}</code></td></tr>
+<tr><td><code>records</code></td><td>Your cleaned Excel rows</td><td><code>{po_number: "1162600105"}</code></td></tr>
+<tr><td><code>run_tables</code></td><td>PO summary, line items and invoice summary, in parts of 2,000 rows</td><td><code>{name: "po_summary"}</code></td></tr>
+</tbody></table></div>
+<p style="margin-top:16px">Type the filter, press <b>Find</b>. Switch between list, JSON and table view with the small icons above the results. To <b>sort</b>, click Options and enter <code>{created_at: -1}</code> on <code>runs</code> to see the newest first.</p>
+<p><b>Rules for a new person:</b></p>
+<ul>
+<li>Look, filter and export in Compass. Don't edit or insert documents by hand: the dashboard won't know about it.</li>
+<li>To remove an upload, use the delete button in the dashboard. It removes the run from all 4 collections together.</li>
+<li>Uploads are never overwritten. Every upload is a new run with its own <code>run_id</code>, so you keep the history.</li>
+<li>Don't drop the <code>vendor_verification</code> database unless you mean to delete every run.</li>
+</ul>
+</div>
+</section>
+
+<section class="band alt" id="fix">
+<div class="wrap">
+<h2>If something breaks</h2>
+<div class="tblw"><table class="stack">
+<thead><tr><th>What you see</th><th>What it means</th><th>Do this</th></tr></thead>
+<tbody>
+<tr><td>Compass: "connect ECONNREFUSED 127.0.0.1:27017"</td><td>You used localhost, but this laptop has no MongoDB Server</td><td>Use the IT or Atlas string instead</td></tr>
+<tr><td>Compass: "Server selection timed out"</td><td>The office network blocks the server, or your IP isn't allowed in Atlas</td><td>Atlas: Network Access → add current IP. Otherwise ask IT</td></tr>
+<tr><td>Compass: "Authentication failed"</td><td>Wrong user or password in the string</td><td>Check the password. Special characters like @ or # must be URL-encoded (@ → %40)</td></tr>
+<tr><td>Dashboard says the database is unavailable (error 503)</td><td>The backend can't reach MongoDB. Usually <code>MONGO_URI</code> wasn't set in that terminal</td><td>Stop the backend, set <code>$env:MONGO_URI</code>, start it again</td></tr>
+<tr><td><code>vendor_verification</code> is missing in Compass</td><td>No upload has finished yet, or the list is stale</td><td>Upload once, then press refresh in Compass</td></tr>
+<tr><td>Dashboard page won't load at all</td><td>Terminal 2 (npm run dev) is closed</td><td>Run <code>npm run dev</code> again in <code>frontend</code></td></tr>
+<tr><td>Upload spins, then errors</td><td>Terminal 1 (backend) is closed</td><td>Run the uvicorn command again in <code>backend</code></td></tr>
+<tr><td>"Address already in use" on 8000 or 5173</td><td>An old copy is still running</td><td>Close the old terminal window, or restart the PC</td></tr>
+<tr><td>"No recognised sheets" after upload</td><td>The Excel doesn't have the expected column headers</td><td>Check the headers match the PO claimed-details file</td></tr>
+</tbody></table></div>
+<footer style="margin-top:20px">Keep the connection string private: it contains your password. Don't paste it into code, the README or GitHub. Set it in the terminal each time instead.</footer>
+</div>
+</section>
+
+<script>
+{
+  for (const b of document.querySelectorAll('.code button')) {
+    b.addEventListener('click', async () => {
+      const t = b.parentElement.querySelector('code').textContent;
+      try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; }
+      catch (e) { b.textContent = 'Select and copy'; }
+      setTimeout(() => { b.textContent = 'Copy'; }, 1800);
+    });
+  }
+}
+</script>
+</body>
+</html>

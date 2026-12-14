@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vendor verification flow</title>
+<meta name="claude:search" content="A technical walkthrough of a vendor data verification app: an uploaded Excel file flows through a FastAPI backend, a cleaning step, seven rule checkers and MongoDB, and the results appear in a React dashboard. It has a flow diagram, the build steps in order, and a plain-words explanation of every code file. Dark plum page with rose highlights, like an architecture explainer or codebase tour.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1a0f1f;--bg2:#24152b;--line:#3a2742;--ink:#fff;--soft:#d9cfe0;--rose:#ff8fa3;--dusk:#8f7aa8}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-weight:300;font-size:clamp(34px,5.4vw,56px);max-width:18ch}
+h2{font-weight:300;font-size:clamp(28px,3.6vw,40px);margin-bottom:18px}
+h3{font-weight:600;font-size:19px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch;color:var(--soft)}
+a{color:var(--rose)}
+code{font:14px/1.4 ui-monospace,Consolas,monospace;color:var(--rose);overflow-wrap:anywhere}
+nav{position:sticky;top:0;z-index:5;background:rgb(26 15 31/.94);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:6px;max-width:1240px;margin:0 auto;padding:8px max(5vw,16px);overflow-x:auto}
+nav a{flex:none;color:var(--soft);text-decoration:none;padding:10px 12px;border-radius:8px;font-size:15px}
+nav a:hover,nav a:focus-visible{background:var(--bg2);color:#fff;outline:2px solid var(--dusk)}
+.lede{font-size:18px;margin-top:16px}
+figure{margin:28px 0 0}
+.dia{overflow-x:auto;background:var(--bg2);border-radius:14px;padding:12px}
+.dia svg{display:block;width:100%;min-width:760px;height:auto}
+figcaption{color:var(--dusk);font-size:14px;margin-top:10px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:24px;margin-top:28px}
+.figs b{display:block;font:300 clamp(30px,4vw,44px)/1 "Inter Tight",sans-serif;color:#fff}
+.figs span{color:var(--soft);font-size:14px}
+.figs .hot b{color:var(--rose)}
+ol.flow{list-style:none;margin:0;padding:0;display:grid;gap:2px;counter-reset:s}
+ol.flow li{counter-increment:s;display:grid;grid-template-columns:52px minmax(0,1fr);gap:16px;padding:18px 0;border-top:1px solid var(--line)}
+ol.flow li::before{content:counter(s);font:300 34px/1 "Inter Tight",sans-serif;color:var(--rose)}
+ol.flow p{margin:0}
+.where{display:block;font-size:14px;color:var(--dusk);margin-top:4px}
+.tl{display:grid;gap:0}
+.tl div{display:grid;grid-template-columns:minmax(0,180px) minmax(0,1fr);gap:20px;padding:16px 0;border-top:1px solid var(--line)}
+.tl h3{color:#fff}
+.tl p{margin:0}
+@media(max-width:600px){.tl div{grid-template-columns:1fr;gap:4px}}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:0 40px}
+.file{padding:14px 0;border-top:1px solid var(--line)}
+.file code{font-size:15px}
+.file p{margin:4px 0 0}
+.group{margin-top:36px}
+.group h3{font-size:22px;font-weight:300;color:var(--rose);margin-bottom:10px}
+.alt{background:var(--bg2)}
+.alt .dia{background:var(--bg)}
+pre{background:#120a16;border:1px solid var(--line);border-radius:10px;padding:14px;overflow-x:auto;margin:0}
+pre code{color:#f2e9f6}
+.code{position:relative;margin:10px 0 18px}
+.code button{position:absolute;top:8px;right:8px;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--dusk);background:var(--bg2);color:#fff;font:14px Inter,sans-serif;cursor:pointer}
+.code button:focus-visible{outline:2px solid var(--rose)}
+.tblw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dusk);font-weight:600}
+.sev{display:inline-flex;gap:6px;align-items:center;font-weight:600}
+.sev.m{color:#f18a59}.sev.l{color:#fbb315}
+footer{color:var(--dusk);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--dusk)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap">
+<h1>One Excel upload, seven rule checkers, every finding saved in MongoDB</h1>
+<p class="lede">How the vendor data verification app works: the path a file takes from the upload box to the dashboard, the steps taken to build it, and what each code file does, in plain words.</p>
+
+<figure>
+<div class="dia">
+<svg viewBox="0 0 980 360" role="img" aria-label="The uploaded Excel goes from the React dashboard to the FastAPI backend, is cleaned by ingestion, checked by seven validators through the engine, saved to MongoDB, and read back by the dashboard and the Excel report.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8f7aa8"/></marker>
+<marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff8fa3"/></marker>
+</defs>
+<g font-family="Inter,sans-serif" font-size="13" fill="#fff">
+<!-- row 1 -->
+<rect x="20" y="40" width="170" height="92" rx="12" fill="#2c1b34" stroke="#8f7aa8"/>
+<text x="105" y="74" text-anchor="middle" font-weight="600" font-size="15">Excel file</text>
+<text x="105" y="96" text-anchor="middle" fill="#d9cfe0">PO claimed details</text>
+<text x="105" y="114" text-anchor="middle" fill="#d9cfe0">19 columns, any rows</text>
+
+<rect x="270" y="40" width="170" height="92" rx="12" fill="#2c1b34" stroke="#8f7aa8"/>
+<text x="355" y="74" text-anchor="middle" font-weight="600" font-size="15">React upload</text>
+<text x="355" y="96" text-anchor="middle" fill="#d9cfe0">UploadPanel.jsx</text>
+<text x="355" y="114" text-anchor="middle" fill="#d9cfe0">port 5173</text>
+
+<rect x="520" y="40" width="170" height="92" rx="12" fill="#2c1b34" stroke="#8f7aa8"/>
+<text x="605" y="74" text-anchor="middle" font-weight="600" font-size="15">FastAPI</text>
+<text x="605" y="96" text-anchor="middle" fill="#d9cfe0">main.py</text>
+<text x="605" y="114" text-anchor="middle" fill="#d9cfe0">POST /api/runs</text>
+
+<rect x="770" y="40" width="190" height="92" rx="12" fill="#3a1c2c" stroke="#ff8fa3" stroke-width="2"/>
+<text x="865" y="74" text-anchor="middle" font-weight="600" font-size="15">Clean (ETL)</text>
+<text x="865" y="96" text-anchor="middle" fill="#d9cfe0">ingestion.py</text>
+<text x="865" y="114" text-anchor="middle" fill="#d9cfe0">header, merges, totals</text>
+
+<line x1="190" y1="86" x2="266" y2="86" stroke="#8f7aa8" stroke-width="2" marker-end="url(#ar)"/>
+<text x="228" y="76" text-anchor="middle" fill="#8f7aa8" font-size="12">drop</text>
+<line x1="440" y1="86" x2="516" y2="86" stroke="#8f7aa8" stroke-width="2" marker-end="url(#ar)"/>
+<text x="478" y="76" text-anchor="middle" fill="#8f7aa8" font-size="12">upload</text>
+<line x1="690" y1="86" x2="766" y2="86" stroke="#8f7aa8" stroke-width="2" marker-end="url(#ar)"/>
+<text x="728" y="76" text-anchor="middle" fill="#8f7aa8" font-size="12">bytes</text>
+
+<!-- down -->
+<line x1="865" y1="132" x2="865" y2="216" stroke="#ff8fa3" stroke-width="2" marker-end="url(#ar2)"/>
+<text x="875" y="180" fill="#ff8fa3" font-size="12">clean tables</text>
+
+<!-- row 2 (right to left) -->
+<rect x="770" y="220" width="190" height="100" rx="12" fill="#3a1c2c" stroke="#ff8fa3" stroke-width="2"/>
+<text x="865" y="252" text-anchor="middle" font-weight="600" font-size="15">Engine + checks</text>
+<text x="865" y="274" text-anchor="middle" fill="#d9cfe0">engine.py</text>
+<text x="865" y="292" text-anchor="middle" fill="#d9cfe0">7 validators</text>
+
+<rect x="520" y="220" width="170" height="100" rx="12" fill="#2c1b34" stroke="#8f7aa8"/>
+<text x="605" y="252" text-anchor="middle" font-weight="600" font-size="15">MongoDB</text>
+<text x="605" y="274" text-anchor="middle" fill="#d9cfe0">storage.py</text>
+<text x="605" y="292" text-anchor="middle" fill="#d9cfe0">4 collections</text>
+
+<rect x="270" y="220" width="170" height="100" rx="12" fill="#2c1b34" stroke="#8f7aa8"/>
+<text x="355" y="252" text-anchor="middle" font-weight="600" font-size="15">Dashboard</text>
+<text x="355" y="274" text-anchor="middle" fill="#d9cfe0">App.jsx, Overview</text>
+<text x="355" y="292" text-anchor="middle" fill="#d9cfe0">findings, tables</text>
+
+<rect x="20" y="220" width="170" height="100" rx="12" fill="#2c1b34" stroke="#8f7aa8"/>
+<text x="105" y="252" text-anchor="middle" font-weight="600" font-size="15">Excel report</text>
+<text x="105" y="274" text-anchor="middle" fill="#d9cfe0">report.py</text>
+<text x="105" y="292" text-anchor="middle" fill="#d9cfe0">download</text>
+
+<line x1="770" y1="270" x2="694" y2="270" stroke="#8f7aa8" stroke-width="2" marker-end="url(#ar)"/>
+<text x="732" y="260" text-anchor="middle" fill="#8f7aa8" font-size="12">save run</text>
+<line x1="520" y1="270" x2="444" y2="270" stroke="#8f7aa8" stroke-width="2" marker-end="url(#ar)"/>
+<text x="482" y="260" text-anchor="middle" fill="#8f7aa8" font-size="12">GET results</text>
+<line x1="270" y1="270" x2="194" y2="270" stroke="#8f7aa8" stroke-width="2" marker-end="url(#ar)"/>
+<text x="232" y="260" text-anchor="middle" fill="#8f7aa8" font-size="12">click</text>
+</g>
+</svg>
+</div>
+<figcaption>Top row: the file travels in. Bottom row: results travel back out. The two pink boxes are where the real work happens: cleaning and checking.</figcaption>
+</figure>
+
+<div class="figs">
+<div class="hot"><b>17 lines · 5 POs</b><span>your real file, checked</span></div>
+<div><b>₹39,58,900</b><span>PO value · ₹4,07,540 billed</span></div>
+<div class="hot"><b>2 findings</b><span>1 medium, 1 low; all arithmetic correct</span></div>
+<div><b>10,200 rows in ~9 s</b><span>load test on a scaled copy</span></div>
+</div>
+</div>
+</header>
+
+<nav aria-label="Sections"><div class="scroll">
+<a href="#flow">The flow</a><a href="#built">What was built, in order</a><a href="#files">Every file</a><a href="#rules">Checks</a><a href="#run">How to run</a>
+</div></nav>
+
+<section class="band alt" id="flow">
+<div class="wrap">
+<h2>The flow, step by step, when you press Run</h2>
+<ol class="flow">
+<li><div><h3>You drop the Excel file in the dashboard</h3><p>The page starts empty. Nothing is processed until you upload and press Run verification. The file and any setting changes are sent to the backend as one request.</p><span class="where">frontend/src/components/UploadPanel.jsx → api.js → POST /api/runs</span></div></li>
+<li><div><h3>The backend checks the request</h3><p>Only .xlsx, .xlsm, .xls and .csv are accepted. Settings such as GST 18% or the 100 km review limit are read and checked. If MongoDB is not running, it says so (error 503) instead of failing silently.</p><span class="where">backend/app/main.py</span></div></li>
+<li><div><h3>Extract: every sheet is read as raw cells</h3><p>Big files are read in openpyxl's fast read-only mode. Merged cells and hidden sheets are read straight from the file's XML.</p><span class="where">ingestion.py · read_sheets, xlsx_sheet_meta</span></div></li>
+<li><div><h3>Transform: the data is cleaned</h3><p>The header row is found even with title rows above it. Column names like "Service PO No." or "Basic PO Value (INR)" are mapped to fixed internal names. PO and vendor cells merged down several lines are filled in. Blank, section and Total rows are dropped so nothing is counted twice. Text is trimmed, "₹1,234.00" becomes 1234, dates are read day-first, and CGST + SGST are added up as GST.</p><span class="where">ingestion.py · find_header_row, map_columns, apply_merges, clean_frame, non_data_rows</span></div></li>
+<li><div><h3>Check: the engine runs every validator that has data</h3><p>For your file that is the PO-claims checker. It reads the rate, quantity and km slab out of the Product text, then checks every line's arithmetic, billing, invoices and extra-km claims. Validators for budget, invoices, serials, replacements, distance and vendor/location run only when those sheets are uploaded.</p><span class="where">engine.py → validators/*.py</span></div></li>
+<li><div><h3>Summarise: findings are ranked and totals worked out</h3><p>Findings are sorted high → medium → low and numbered. Each vendor gets a risk score (high 10, medium 4, low 1). Totals are worked out for PO value, billed value, balance, invoices and more.</p><span class="where">engine.py · vendor_risk, summarize</span></div></li>
+<li><div><h3>Load: everything is saved in MongoDB</h3><p>One run document, one document per finding, the result tables split into 2,000-row parts (MongoDB caps a document at 16 MB), and the cleaned input rows. You can open them all in Compass.</p><span class="where">storage.py · database vendor_verification</span></div></li>
+<li><div><h3>Show: the dashboard reads the run back</h3><p>Overview with totals and charts, a findings list with filters, and searchable tables for line items, PO summary and invoices. Tables show 100 rows a page and findings load 50 at a time, so big files stay fast.</p><span class="where">App.jsx, pages/Overview.jsx, components/*.jsx</span></div></li>
+<li><div><h3>Export: one click downloads an Excel report</h3><p>Summary sheet, every finding, and every result table, with flagged rows coloured.</p><span class="where">report.py · GET /api/runs/{id}/report</span></div></li>
+</ol>
+</div>
+</section>
+
+<section class="band" id="built">
+<div class="wrap">
+<h2>What was built, in the order it was done</h2>
+<div class="tl">
+<div><h3>Spec and stack</h3><p>Read the project spec and set the stack: Python, Pandas, OpenPyXL, FastAPI, React. Storage is <b>MongoDB only</b> (Compass on localhost:27017). The spec mentioned PostgreSQL, so that was replaced.</p></div>
+<div><h3>Read the real file</h3><p>Opened <code>Bujjamma_PO_Claimed details.xlsx</code>: one sheet, 19 columns, one row per PO line. Treated it as its own dataset, <code>po_lines</code>, with its own column mapping.</p></div>
+<div><h3>Cleaning layer</h3><p>Built sheet recognition (by name, then by columns), column aliases, and cleaners for IDs, serials, amounts, dates and text. Rows missing a key field are reported, not silently dropped.</p></div>
+<div><h3>Seven checkers</h3><p>One file per area from the spec. Each one takes the clean data and settings and returns findings plus result tables. Each fires only when its data is present.</p></div>
+<div><h3>Engine, API, storage, report</h3><p>Wired the checkers into one engine. Added the FastAPI endpoints, the MongoDB store (4 collections) and the Excel report export.</p></div>
+<div><h3>React dashboard</h3><p>Built the dashboard, then redesigned it: sidebar, light/dark theme, status always shown as icon + label, charts, filters. It starts blank and processes only after an upload.</p></div>
+<div><h3>Tests</h3><p>Pytest suite: your real file, a copy with planted errors, the multi-sheet layout, the API against a throw-away MongoDB database, and messy real-world exports.</p></div>
+<div><h3>GitHub and docs</h3><p>Private repo <code>vendor-data-verification</code>. No Excel data is ever committed (.gitignore). Also added a README, a code guide and a blank real-data collection template.</p></div>
+<div><h3>Hardened for big files</h3><p>Header row detection, merged cells, Total rows, invoice numbers with "/", invoices grouped per vendor, duplicate lines across files, the extra-km rule matched across the vendor's POs. Checks went from 39 s to ~9 s on 10,200 rows. Added storage in parts and dashboard paging. Last commit <code>65f8110</code>.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="files">
+<div class="wrap">
+<h2>Every file, in simple words</h2>
+
+<div class="group"><h3>Backend: the brain (backend/app)</h3>
+<div class="grid">
+<div class="file"><code>main.py</code><p>The front door. It receives the upload, calls the engine, saves the result and answers the dashboard's questions: list runs, get findings, get tables, download report, delete run.</p></div>
+<div class="file"><code>config.py</code><p>The settings box: GST 18%, ₹1 rounding tolerance, 100 km extra-km review limit, distance tolerances, budget warning at 90%, plus the MongoDB address.</p></div>
+<div class="file"><code>ingestion.py</code><p>The cleaner. It reads the Excel, finds the header row, works out which column is which, fills merged cells, throws away blank and total rows, and tidies every value.</p></div>
+<div class="file"><code>engine.py</code><p>The manager. It runs every checker, sorts findings by seriousness, scores each vendor's risk and adds up the totals.</p></div>
+<div class="file"><code>findings.py</code><p>The form every problem is written on: check code, severity, message, vendor, evidence. It also turns Pandas data into plain JSON.</p></div>
+<div class="file"><code>storage.py</code><p>The filing cabinet. It saves and loads runs in MongoDB: <code>runs</code>, <code>findings</code>, <code>run_tables</code>, <code>records</code>.</p></div>
+<div class="file"><code>report.py</code><p>The printer. It builds the downloadable Excel report with a summary, the findings and coloured result tables.</p></div>
+<div class="file"><code>__init__.py</code><p>An empty marker that tells Python this folder is a package.</p></div>
+</div></div>
+
+<div class="group"><h3>Checkers: the rules (backend/app/validators)</h3>
+<div class="grid">
+<div class="file"><code>po_lines.py</code><p>The one your file uses. It checks every PO line: qty × rate, GST, totals, billing vs order, balances, invoices, the rate written in the description, duplicates, and extra-km claims against real replacements.</p></div>
+<div class="file"><code>budget_po.py</code><p>Is the PO money within the project budget? It also flags duplicate POs and POs with no budget.</p></div>
+<div class="file"><code>invoices.py</code><p>Catches the same invoice claimed twice, invoices for unknown POs or the wrong vendor, invoices dated before the PO, and invoices adding up to more than the PO.</p></div>
+<div class="file"><code>serials.py</code><p>Finds hardware serial numbers used twice, or claimed by two vendors or sites.</p></div>
+<div class="file"><code>replacement.py</code><p>Was the old part really at the site, and is the new part genuinely new, bought and delivered there?</p></div>
+<div class="file"><code>distance.py</code><p>Compares claimed km with the real distance between site coordinates, plus a road factor.</p></div>
+<div class="file"><code>vendor_location.py</code><p>Checks vendors and sites are known, active and matching across the sheets.</p></div>
+<div class="file"><code>__init__.py</code><p>Marks the folder as a package.</p></div>
+</div></div>
+
+<div class="group"><h3>Backend: tests and helpers</h3>
+<div class="grid">
+<div class="file"><code>tests/test_verification.py</code><p>Proves the rules work. It runs your real file (expects exactly 2 findings), files with planted errors, a messy export and a double upload.</p></div>
+<div class="file"><code>tests/test_api.py</code><p>Proves the whole API works end to end against a temporary MongoDB database, which it deletes afterwards.</p></div>
+<div class="file"><code>make_template.py</code><p>Creates the blank Real_Data_Collection_Template.xlsx with the right headers for the other datasets.</p></div>
+<div class="file"><code>requirements.txt · pytest.ini</code><p>The list of Python packages to install, and where pytest finds the tests.</p></div>
+</div></div>
+
+<div class="group"><h3>Frontend: the screen (frontend/src)</h3>
+<div class="grid">
+<div class="file"><code>App.jsx</code><p>The whole screen layout: sidebar, pages, the blank start screen, previous runs and the theme switch.</p></div>
+<div class="file"><code>pages/Overview.jsx</code><p>The summary page: headline totals, findings by severity and check, billing progress by PO (largest 12 when there are many).</p></div>
+<div class="file"><code>components/UploadPanel.jsx</code><p>The drop zone and settings form that start a run.</p></div>
+<div class="file"><code>components/Findings.jsx</code><p>The list of problems with severity, category, check and search filters, 50 at a time.</p></div>
+<div class="file"><code>components/DataTable.jsx</code><p>One reusable table: sort, search, 100 rows a page, flagged rows highlighted.</p></div>
+<div class="file"><code>components/Charts.jsx · Badges.jsx</code><p>The small bar charts, and the icon + label status badges (high, medium, low, OK).</p></div>
+<div class="file"><code>api.js</code><p>Every call to the backend in one place.</p></div>
+<div class="file"><code>format.js</code><p>Shows numbers the Indian way (₹39,58,900), percentages, dates and readable column names.</p></div>
+<div class="file"><code>icons.jsx · styles.css</code><p>The icon set, and all colours and layout for light and dark mode.</p></div>
+<div class="file"><code>main.jsx · index.html · vite.config.js · package.json</code><p>Start-up files. They load React into the page, run the dev server on port 5173, forward <code>/api</code> to port 8000, and list the packages.</p></div>
+</div></div>
+
+<div class="group"><h3>Project root</h3>
+<div class="grid">
+<div class="file"><code>README.md</code><p>Setup, the column mapping, every rule and what you see in Compass.</p></div>
+<div class="file"><code>.gitignore</code><p>Keeps real Excel and CSV data, node_modules and build output out of GitHub.</p></div>
+<div class="file"><code>templates/Real_Data_Collection_Template.xlsx</code><p>The blank sheets to fill for budget, invoices, hardware, replacements, distance, vendors and sites.</p></div>
+</div></div>
+</div>
+</section>
+
+<section class="band" id="rules">
+<div class="wrap">
+<h2>What the PO-claims checker caught in your file</h2>
+<div class="tblw"><table class="stack">
+<thead><tr><th>Severity</th><th>Check</th><th>Where</th><th>What it means</th></tr></thead>
+<tbody>
+<tr><td><span class="sev m">■ Medium</span></td><td><code>EXTRA_KM_ON_SEPARATE_PO</code></td><td>PO 1162600105, row 5</td><td>490 extra km (₹7,840) billed on a PO with no replacement billed. The vendor's 13 replacements in the 150 km slab are on PO 1162501738, about 38 km each. Match each km claim to a site before paying.</td></tr>
+<tr><td><span class="sev l">● Low</span></td><td><code>INVOICE_FORMAT_INCONSISTENT</code></td><td>Invoice 25260043</td><td>Doesn't follow the vendor's usual numbering (26-27-BIPL-###). Check it is a genuine invoice.</td></tr>
+</tbody></table></div>
+<p style="margin-top:14px">Everything else in the file checked out: quantity × rate, 18% GST, PO totals, billed values and balances on all 17 lines. The full list of rules is in README.md.</p>
+</div>
+</section>
+
+<section class="band alt" id="run">
+<div class="wrap">
+<h2>How to run it</h2>
+<p>Make sure the MongoDB service is running (Compass connects to <code>mongodb://localhost:27017</code>). Then use two terminals:</p>
+<div class="code"><button type="button" data-c="c1">Copy</button><pre><code id="c1">cd backend
+pip install -r requirements.txt
+python -m uvicorn app.main:app --reload --port 8000</code></pre></div>
+<div class="code"><button type="button" data-c="c2">Copy</button><pre><code id="c2">cd frontend
+npm install
+npm run dev</code></pre></div>
+<p>Open <code>http://localhost:5173</code>, drop the Excel file, and press Run verification. To run the tests: <code>cd backend</code>, then <code>python -m pytest -q</code>.</p>
+<footer>Figures on this page come from the real file and the tests in the repo.</footer>
+</div>
+</section>
+
+<script>
+{
+  for (const b of document.querySelectorAll('.code button')) {
+    b.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(document.getElementById(b.dataset.c).textContent); b.textContent = 'Copied'; }
+      catch (e) { b.textContent = 'Select and copy'; }
+      setTimeout(() => { b.textContent = 'Copy'; }, 1800);
+    });
+  }
+}
+</script>
+</body>
+</html>
