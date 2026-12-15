@@ -31,7 +31,7 @@ npm run dev
 ```
 Open http://localhost:5173. It starts blank: drop the Excel file → **Run verification**, and only then are the files processed and the results shown.
 
-**4. Tests** (optional): `cd backend` then `python -m pytest -q`. 8 tests run: your real file, a copy with
+**4. Tests** (optional): `cd backend` then `python -m pytest -q`. 16 tests run: your real file, a copy with
 planted errors, a "messy export" of the same layout (title rows, merged PO cells, Grand Total row,
 `/` in invoice numbers, CGST+SGST columns), the same file uploaded twice, the multi-sheet layout, and the API against MongoDB (using a throw-away
 `vendor_verification_test` database that is deleted afterwards).
@@ -89,6 +89,36 @@ distance slab (`Upto 75 kms`) and the surcharge (`Beyond 150kms … Rs. 16 per k
 - ● **Low: invoice `25260043`.** It does not match the vendor's usual numbering `26-27-BIPL-###`.
   Check that it is a genuine vendor invoice.
 
+## Vendor Audit card (the main page)
+
+One block per vendor, drawn left to right on a single line, with the next vendor below:
+**Vendor → POs (Y) → Invoices (X) → Budget (Z) → Checks**. Each PO branches to its own invoices, and the invoice that
+takes a PO over its value is marked. The checks column lists these audit assertions:
+
+| Assertion | Fails when |
+|---|---|
+| POs are within the budget | total PO value > budget (vendor, and each project that has its own budget) |
+| Invoices are within the budget | total invoiced > budget |
+| Invoices are within each PO | invoices on a PO add up to more than that PO |
+| Every billed amount has an invoice and a PO | amount billed with no invoice number, or an invoice for an unknown PO |
+| No invoice is claimed twice | same invoice entered twice (review when one invoice is billed on several POs) |
+| No invoice is shared with another vendor | two vendors claim the same invoice number for the same amount (review when only the number matches) |
+| Claimed invoices exist in the Invoices sheet | only when both are uploaded |
+| Quantities, rates, GST and balances add up | any high arithmetic finding on the vendor's PO lines |
+| No other audit finding is open | any other high finding (review for medium and low) |
+
+- The verdict is Failed, Review, Incomplete or Passed. A vendor without a budget is never "Passed".
+- The claims file has no budget column. Upload a **Budget** sheet with it (Vendor Code, Allocated Budget, optional Project).
+- Invoice amounts come from an **Invoices** sheet when there is one, otherwise from Billed Value. Lines that quote several
+  invoices give one amount for all of them, so the card shows them together.
+- Invoices sheet with a GST column: amounts are before GST. Without it they are taken as including GST.
+
+## Price Comparison page
+
+Every billed line with its prices side by side: **PO price | price in the description | price billed**, then
+**should be (billed qty × PO price) | billed | difference**. Mismatches come first. The results come from the checks in
+`po_lines.py`. All prices come from the uploaded Excel; the vendor's actual invoice documents are not compared.
+
 ## Every rule
 
 | Area | Check code | Severity | What it means |
@@ -110,7 +140,8 @@ distance slab (`Upto 75 kms`) and the surcharge (`Beyond 150kms … Rs. 16 per k
 | | EXTRA_KM_ON_SEPARATE_PO | medium | Surcharge on a PO with no 150-km replacement; the vendor's replacements are on other POs |
 | | EXTRA_KM_HIGH_AVERAGE | medium | Extra km per 150-km replacement above the limit (default 100 km), per PO or per vendor |
 | | INVOICE_ACROSS_POS | medium | One vendor's invoice number used on several POs |
-| | INVOICE_FORMAT_INCONSISTENT | low | Invoice number pattern differs from the vendor's usual one |
+| **Vendor audit** | INVOICE_ACROSS_VENDORS | high | Two vendors claim the same invoice number for the same amount |
+| **PO claims** | INVOICE_FORMAT_INCONSISTENT | low | Invoice number pattern differs from the vendor's usual one |
 | **Budget & PO** | DUPLICATE_PO, INVALID_PO_AMOUNT, PO_WITHOUT_BUDGET, BUDGET_EXCEEDED, INVOICED_OVER_BUDGET, BUDGET_NEAR_LIMIT | | POs vs allocated budget per vendor (and project) |
 | **Invoices** | DUPLICATE_INVOICE, POSSIBLE_DUPLICATE_INVOICE, INVOICE_UNKNOWN_PO, INVOICE_VENDOR_MISMATCH, INVOICE_BEFORE_PO, INVALID_INVOICE_AMOUNT, EXCESS_INVOICE_CLAIM | | Part invoices summed per PO (duplicates removed) and compared with the PO value |
 | **Hardware serials** | SERIAL_CONFLICT, DUPLICATE_SERIAL | | Same serial (ignoring case/spaces/dashes) with different vendor/make/model/site, or billed twice |
@@ -152,6 +183,7 @@ shows it. Add the header text to `COLUMN_ALIASES` in `backend/app/ingestion.py`.
 | `ingestion.py` | Reads every sheet of every uploaded file. Recognises which dataset each sheet is, renames headers to internal names, and cleans the values: IDs trimmed and upper-cased, serials stripped of spaces/dashes, "₹1,00,000"-style amounts turned into numbers, dates parsed day-first. Also reports missing columns and key fields |
 | `findings.py` | `finding()` builds the one record shape every rule emits. `to_jsonable()` converts pandas/numpy values so MongoDB and JSON accept them |
 | `validators/po_lines.py` | All checks for your PO claimed-details layout (table above), plus the PO summary, line-item and invoice tables |
+| `validators/vendor_audit.py` | The Vendor Audit card: budget, POs, invoices, assertions and verdict per vendor |
 | `validators/budget_po.py` | Budget allocation vs PO commitments and invoices; budget utilisation table |
 | `validators/invoices.py` | Duplicate invoices; invoices matched to POs with `merge()`; cumulative invoice totals per PO with `groupby()` |
 | `validators/serials.py` | Duplicate/conflicting hardware serial numbers |
@@ -172,6 +204,8 @@ multi-sheet layout. `test_api.py` covers upload → MongoDB → read back → re
 |---|---|
 | `main.jsx` | Mounts the React app |
 | `App.jsx` | App shell: sidebar (pages, collapsed "Previous runs", MongoDB status), top bar (Excel report, delete, light/dark toggle), Line Items page filters, toasts. Always starts on the blank upload screen; results appear only after an upload (or when you reopen a previous run). Clicking the logo returns to the blank screen |
+| `pages/PriceComparison.jsx` | PO price, description price and billed price of every billed line, with the difference |
+| `pages/VendorAudit.jsx` | The left-to-right drawing: vendor, POs, invoices, budget and checks |
 | `pages/Overview.jsx` | KPI cards, "Needs attention" findings, findings-by-check chart, billing progress per PO, sheets read |
 | `components/Charts.jsx` | Billing-progress bars per PO and findings-by-check bars, with hover tooltips; click to drill in |
 | `components/Findings.jsx` | Findings page: severity filter, category/check filters, search, and expandable cards with evidence |

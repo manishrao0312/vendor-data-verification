@@ -5,7 +5,7 @@ const inr0 = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 
 const blank = (v) => v === null || v === undefined || v === "";
 
-export const money = (v) => (blank(v) ? "—" : `₹${inr.format(v)}`);
+export const money = (v) => (blank(v) ? "—" : `${v < 0 ? "-" : ""}₹${inr.format(Math.abs(v))}`);
 export const moneyShort = (v) => {
   if (blank(v)) return "—";
   const a = Math.abs(v);

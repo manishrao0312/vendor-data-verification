@@ -16,7 +16,16 @@ SEVERITY_FILL = {
 }
 STATUS_FILL = {"FLAGGED": SEVERITY_FILL["high"], "EXCESS": SEVERITY_FILL["high"],
                "EXCEEDED": SEVERITY_FILL["high"], "HIGH_DEVIATION": SEVERITY_FILL["high"],
+               "FAIL": SEVERITY_FILL["high"], "REVIEW": SEVERITY_FILL["medium"],
                "DEVIATION": SEVERITY_FILL["medium"], "NEAR_LIMIT": SEVERITY_FILL["low"]}
+
+def vendor_audit_rows(cards: list[dict]) -> list[dict]:
+    """One Excel row per vendor and assertion."""
+    return [{"vendor_id": c["vendor_id"], "vendor_name": c["vendor_name"], "verdict": c["verdict"],
+             "budget": c["budget"], "po_value": c["po_value"], "invoiced": c["invoiced"],
+             "amount_basis": c["amount_basis"], "assertion": a["title"], "status": a["status"], "detail": a["detail"]}
+            for c in cards for a in c["assertions"]]
+
 
 TABLE_SHEETS = [
     ("po_summary", "PO Summary"),
@@ -88,6 +97,9 @@ def build_report(run: dict, findings: list[dict], tables: dict[str, list]) -> by
              "message": f["message"]} for f in findings]
     _write_table(wb.create_sheet("Findings"), flat, status_key="severity")
 
+    if tables.get("vendor_audit"):
+        _write_table(wb.create_sheet("Vendor Audit", 1), vendor_audit_rows(tables["vendor_audit"]),
+                     status_key="status")
     for key, title in TABLE_SHEETS:
         if tables.get(key):
             _write_table(wb.create_sheet(title), tables[key],

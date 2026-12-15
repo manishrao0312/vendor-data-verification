@@ -3,6 +3,8 @@ import { api } from "./api.js";
 import Icon from "./icons.jsx";
 import { when } from "./format.js";
 import Overview from "./pages/Overview.jsx";
+import VendorAudit from "./pages/VendorAudit.jsx";
+import PriceComparison from "./pages/PriceComparison.jsx";
 import FindingsPage from "./components/Findings.jsx";
 import DataTable from "./components/DataTable.jsx";
 import UploadDialog, { Dropzone, SettingsGrid, useUpload } from "./components/UploadPanel.jsx";
@@ -10,6 +12,8 @@ import { Meter } from "./components/Badges.jsx";
 
 // Sidebar pages. Table pages appear only when the run produced that table.
 const PAGES = [
+  { key: "vendor_audit", title: "Vendor Audit", icon: "shield", desc: "Vendor → POs → invoices → budget → checks" },
+  { key: "prices", from: "po_line_items", title: "Price Comparison", icon: "scale", desc: "PO price vs description price vs billed price" },
   { key: "overview", title: "Overview", icon: "overview", always: true },
   { key: "findings", title: "Findings", icon: "alert", always: true },
   { key: "po_summary", title: "PO Summary", icon: "po", desc: "One row per purchase order",
@@ -75,7 +79,8 @@ export default function App() {
     try {
       const [r, f, t] = await Promise.all([api.getRun(id), api.getFindings(id), api.getTables(id)]);
       setRun(r); setFindings(f); setTables(t);
-      if (!keepPage) { setPage("overview"); setParams({}); }
+      // Runs saved before the vendor audit existed open on the overview.
+      if (!keepPage) { setPage(t.vendor_audit?.length ? "vendor_audit" : "overview"); setParams({}); }
     } catch (e) {
       notify(e.message, "critical");
     } finally {
@@ -103,8 +108,8 @@ export default function App() {
 
   const go = (key, p = {}) => { setPage(key); setParams(p); window.scrollTo({ top: 0 }); };
 
-  const pages = PAGES.filter((p) => p.always || tables[p.key]?.length);
-  const current = PAGES.find((p) => p.key === page) || PAGES[0];
+  const pages = PAGES.filter((p) => p.always || tables[p.from || p.key]?.length);
+  const current = PAGES.find((p) => p.key === page);
   const dbOk = health?.status === "ok";
   const flaggedLines = (tables.po_line_items || []).filter((r) => r.status === "FLAGGED").length;
   const badge = (key) => key === "findings" ? findings.length : key === "po_line_items" ? flaggedLines || null
@@ -189,10 +194,14 @@ export default function App() {
           <Welcome onDone={afterUpload} />
         ) : (
           <div className={loading ? "fading" : ""}>
+            {page === "vendor_audit" && (
+              <VendorAudit vendors={tables.vendor_audit || []} pos={tables.vendor_audit_pos || []} findings={findings} go={go} />
+            )}
+            {page === "prices" && <PriceComparison lines={tables.po_line_items || []} vendors={tables.vendor_audit || []} go={go} />}
             {page === "overview" && <Overview run={run} findings={findings} tables={tables} go={go} />}
             {page === "findings" && <FindingsPage findings={findings} initialCheck={params.check || ""} />}
             {page === "po_line_items" && <LineItems rows={tables.po_line_items || []} cfg={current} initialPo={params.po} />}
-            {!["overview", "findings", "po_line_items"].includes(page) && (
+            {!["vendor_audit", "prices", "overview", "findings", "po_line_items"].includes(page) && (
               <DataTable key={page} rows={tables[page] || []} columns={current.columns} render={current.render}
                          statusKey={current.statusKey || "status"} />
             )}

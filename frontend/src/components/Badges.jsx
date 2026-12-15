@@ -17,6 +17,9 @@ export function SeverityBadge({ value }) {
 }
 
 const STATUS = {
+  MATCH: ["good", "✓"], MISMATCH: ["critical", "▲"],
+  PASS: ["good", "✓"], PASSED: ["good", "✓"], FAIL: ["critical", "▲"], FAILED: ["critical", "▲"],
+  UNKNOWN_PO: ["critical", "▲"], CHECK_GST: ["serious", "◆"], REVIEW: ["serious", "◆"], INCOMPLETE: ["warning", "●"], NOT_CHECKED: ["neutral", "○"],
   OK: ["good", "✓"], VERIFIED: ["good", "✓"], FULLY_INVOICED: ["good", "✓"],
   FLAGGED: ["critical", "▲"], EXCESS: ["critical", "▲"], EXCEEDED: ["critical", "▲"], HIGH_DEVIATION: ["critical", "▲"],
   DEVIATION: ["serious", "◆"], NO_BUDGET: ["serious", "◆"], INVALID: ["serious", "◆"],
@@ -30,7 +33,7 @@ export function StatusBadge({ value }) {
   return (
     <span className={`badge tone-${tone}`}>
       <span className="badge-icon" aria-hidden="true">{icon}</span>
-      {value.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}
+      {value.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase()).replace(/\b(po|gst)\b/, (w) => w.toUpperCase())}
     </span>
   );
 }

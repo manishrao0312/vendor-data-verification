@@ -13,9 +13,9 @@ import pandas as pd
 from .config import SEVERITY_WEIGHT, Settings
 from .findings import records, to_jsonable
 from .ingestion import load_workbooks
-from .validators import budget_po, distance, invoices, po_lines, replacement, serials, vendor_location
+from .validators import budget_po, distance, invoices, po_lines, replacement, serials, vendor_audit, vendor_location
 
-VALIDATORS = [po_lines, budget_po, invoices, serials, replacement, distance, vendor_location]
+VALIDATORS = [po_lines, budget_po, invoices, serials, replacement, distance, vendor_location, vendor_audit]
 SEV_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
@@ -34,6 +34,8 @@ def run_verification(files: list[tuple[str, bytes]], settings: Settings | None =
     for i, f in enumerate(findings, 1):
         f["finding_no"] = i
 
+    if "vendor_audit" in tables:
+        tables["vendor_audit"] = vendor_audit.finish(tables["vendor_audit"], findings)
     tables["vendor_risk"] = vendor_risk(data, findings)
     return {
         "settings": settings.to_dict(),
