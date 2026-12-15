@@ -448,5 +448,4 @@ tr.row-dim td { color: var(--text-3); }
 .pc .more-link { padding: 0; }
 .pc-result small { margin-top: 4px; }
 .pc-more { margin: 12px 14px; }
-.pc-note { margin: 0; font-size: 12.5px; }
 @media (max-width: 1060px) { .pc-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pc-sum > div:nth-child(3) { border-left: none; padding-left: 0; } }

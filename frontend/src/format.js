@@ -25,6 +25,12 @@ export const checkTitle = (code) =>
     .map((w, i) => (UPPER.has(w) ? (w === "POS" ? "POs" : w === "KM" ? "km" : w) : i === 0 ? w[0] + w.slice(1).toLowerCase() : w.toLowerCase()))
     .join(" ");
 
+// Messages name the sheet row for the Excel report; the screen leaves it out.
+export const plain = (text) => String(text ?? "")
+  .replace(/ \((?:Excel )?rows? [^)]*\)/g, "")
+  .replace(/, rows [^)]*(?=\))/g, "")
+  .replace(/\bat Excel row \d+/g, "on another line");
+
 export const when = (iso) => {
   if (!iso) return "";
   const d = new Date(iso);

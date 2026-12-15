@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import Icon from "../icons.jsx";
-import { checkTitle, formatCell, label } from "../format.js";
+import { checkTitle, formatCell, label, plain } from "../format.js";
 import { SEVERITY, SeverityBadge } from "./Badges.jsx";
 
 // One card per discrepancy; expand to see the evidence stored with it.
@@ -9,11 +9,10 @@ export function FindingCard({ f, defaultOpen = false, compact = false }) {
   const d = f.details || {};
   const chips = [
     d.po_number && `PO ${d.po_number}`,
-    d.excel_row && `Row ${d.excel_row}`,
     f.entity_type === "invoice" && `Invoice ${f.entity_id}`,
     f.vendor_id && `Vendor ${f.vendor_id}`,
   ].filter(Boolean);
-  const evidence = Object.entries(d).filter(([k]) => !["po_number", "excel_row"].includes(k));
+  const evidence = Object.entries(d).filter(([k]) => !["po_number", "excel_row", "rows", "excel_rows"].includes(k));
 
   return (
     <article className={`finding sev-border-${f.severity}`}>
@@ -24,7 +23,7 @@ export function FindingCard({ f, defaultOpen = false, compact = false }) {
             {checkTitle(f.check)}
             <SeverityBadge value={f.severity} />
           </span>
-          <span className="finding-msg">{f.message}</span>
+          <span className="finding-msg">{plain(f.message)}</span>
           {!compact && (
             <span className="chips">
               <span className="chip">{f.category}</span>

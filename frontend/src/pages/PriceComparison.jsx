@@ -67,7 +67,7 @@ export default function PriceComparison({ lines, vendors, go }) {
     <div className="stack">
       <section className="panel pc-sum" aria-label="Totals">
         <div><span>Should be billed</span><b>{money(sum(comparable, "expected_billed_value"))}</b><small>billed quantity × PO price</small></div>
-        <div><span>Actually billed</span><b>{money(sum(comparable, "billed_value"))}</b><small>Billed Value in the Excel</small></div>
+        <div><span>Actually billed</span><b>{money(sum(comparable, "billed_value"))}</b><small>by the vendor</small></div>
         <div className={extra ? "bad" : ""}>
           <span>Billed extra</span><b>{extra ? "▲ " : "✓ "}{money(extra)}</b>
           <small>{short ? `${money(short)} billed short on other lines` : extra ? "more than the PO price allows" : "no line is over its PO price"}</small>
@@ -110,7 +110,7 @@ export default function PriceComparison({ lines, vendors, go }) {
                     <b>{r.line_type === "KM_SURCHARGE" ? "Extra km" : r.slab_km ? `Service up to ${num(r.slab_km)} km` : r.description || "—"}</b>
                     <small>{names[r.vendor_id] || r.vendor_id}</small>
                     <small>
-                      <button className="more-link" onClick={() => go("po_line_items", { po: r.po_number })}>PO {r.po_number}</button> · Excel row {r.excel_row}
+                      <button className="more-link" onClick={() => go("po_line_items", { po: r.po_number })}>PO {r.po_number}</button>
                     </small>
                     <small>{r.invoice_list ? `Invoice ${r.invoice_list}` : "No invoice number"}</small>
                   </td>
@@ -138,9 +138,6 @@ export default function PriceComparison({ lines, vendors, go }) {
           <button className="btn ghost pc-more" onClick={() => setLimit(limit + STEP)}>Show more lines ({shown.length - limit} remaining)</button>
         )}
       </section>
-      <p className="muted pc-note">
-        All three prices come from the uploaded Excel. The vendor's actual invoice documents are not part of this comparison.
-      </p>
     </div>
   );
 }

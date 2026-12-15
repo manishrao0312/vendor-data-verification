@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Icon from "../icons.jsx";
 import { StatusBadge } from "../components/Badges.jsx";
-import { checkTitle, money, moneyShort, pct } from "../format.js";
+import { checkTitle, money, moneyShort, pct, plain } from "../format.js";
 
 // The audit drawn the way it is worked on paper, always left to right:
 //   vendor -> purchase orders (Y) -> invoices (X) -> budget (Z) -> checks
@@ -173,7 +173,7 @@ function PoRow({ p, notes, go }) {
       <div className={`vf-box ${over || p.status === "UNKNOWN_PO" ? "bad" : ""}`}>
         <div className="vf-box-head">
           {p.po_number
-            ? <button className="more-link" title="Open the Excel lines of this PO" onClick={() => go("po_line_items", { po: p.po_number })}>{poName(p.po_number)}</button>
+            ? <button className="more-link" title="Open the lines of this PO" onClick={() => go("po_line_items", { po: p.po_number })}>{poName(p.po_number)}</button>
             : <b>{poName(null)}</b>}
           {(over || p.status === "UNKNOWN_PO" || p.status === "CHECK_GST") && <StatusBadge value={p.status} />}
         </div>
@@ -216,10 +216,7 @@ function Bill({ b, unknownPo, notes }) {
         <span className="vf-nos">{b.numbers.length ? b.numbers.map((n) => <span key={n}>{n}</span>) : "—"}</span>
         <strong>{money(b.amount)}</strong>
       </div>
-      <small>
-        {several && `One amount for all ${b.numbers.length} · `}
-        Excel row {b.rows.slice(0, 5).join(", ")}{b.rows.length > 5 && ` +${b.rows.length - 5}`}{b.date && ` · ${b.date}`}
-      </small>
+      {(several || b.date) && <small>{[several && `One amount for all ${b.numbers.length}`, b.date].filter(Boolean).join(" · ")}</small>}
       {b.crosses && <small className="vf-mark error-text">▲ Goes over the PO here</small>}
       {marks.map((m) => <small key={m} className="vf-mark">◆ {m}</small>)}
     </li>
@@ -266,7 +263,7 @@ function Checks({ v, findings, go }) {
           <li key={a.key} className={`st-${a.status}`}>
             <i aria-hidden="true">{MARK[a.status]}</i>
             {/* a passed check needs only its name; the reason stays available on hover */}
-            <div title={a.detail}><b>{a.title}</b>{a.status !== "PASS" && <small><em>{WORD[a.status]}.</em> {a.detail}</small>}</div>
+            <div title={plain(a.detail)}><b>{a.title}</b>{a.status !== "PASS" && <small><em>{WORD[a.status]}.</em> {plain(a.detail)}</small>}</div>
             <span className="sr-only">{WORD[a.status]}</span>
           </li>
         ))}
